@@ -1,0 +1,20 @@
+node_modules
+.next
+out
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+.env
+.env.local
+# gerado no postinstall
+public/vendor
+tests/fixtures/*.mp4
+tests/fixtures/*.mkv
+tests/fixtures/*.webm
+tests/fixtures/*.wav
+tests/fixtures/*.mp3
+tests/output
+tests/fixtures/*.png
+tests/fixtures/*.jpg
+tests/fixtures/*.srt
+tests/fixtures/hls

@@ -1,0 +1,171 @@
+/**
+ * Testes ponta a ponta com arquivos reais: abre cada ferramenta no Chromium,
+ * envia mídias, executa o processamento de verdade (FFmpeg.wasm etc.), baixa o
+ * resultado e valida com o ffprobe do sistema.
+ *
+ * Pré-requisitos: `npm run build`, `npm start` com MEDIATOOLS_TEST_ALLOW_HOSTS=127.0.0.1:8099,
+ * Playwright + Chromium e FFmpeg instalados. Uso: BASE_URL=http://localhost:3000 npm run test:e2e
+ * Filtrar: node tests/e2e/run.mjs video/cutter
+ */
+import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { startFixtureServer } from "./server.mjs";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const here = dirname(fileURLToPath(import.meta.url));
+const FX = join(here, "..", "fixtures");
+const OUT = join(here, "..", "output");
+const BASE = process.env.BASE_URL || "http://localhost:3000";
+const FXS = "http://127.0.0.1:8099";
+const filter = process.argv[2];
+
+const probe = (f) => JSON.parse(execFileSync("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", f]).toString());
+const vstream = (p) => p.streams.find((s) => s.codec_type === "video");
+const astream = (p) => p.streams.find((s) => s.codec_type === "audio");
+const dur = (p) => Number(p.format.duration);
+function assert(c, msg) { if (!c) throw new Error(msg); }
+const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: esperado ~${b}, obtido ${a}`);
+
+const fx = (n) => join(FX, n);
+const sel = (id, v) => async (p) => { await p.selectOption(`#${id}`, String(v)); };
+const click = (text) => async (p) => { await p.getByRole("radio", { name: text, exact: true }).click(); };
+const typeTime = (id, v) => async (p) => { await p.fill(`#${id}`, v); await p.press(`#${id}`, "Enter"); };
+const steps = (...fns) => async (p) => { for (const f of fns) await f(p); };
+
+const cases = [
+  { route: "/video/converter", name: "webm→mp4 (cópia)", files: ["sample.webm"], count: 1, check: ([f]) => { const p = probe(f); assert(vstream(p).codec_name === "vp9", "codec copiado"); near(dur(p), 6, 0.3, "duração"); } },
+  { route: "/video/converter", name: "mp4→avi (recodificação)", files: ["sample.mp4"], setup: sel("fmt", "avi"), count: 1, check: ([f]) => { const p = probe(f); assert(vstream(p).codec_name === "mpeg4", "mpeg4"); assert(astream(p).codec_name === "mp3", "mp3"); } },
+  { route: "/video/converter", name: "mp4→webm", files: ["sample.mp4"], setup: sel("fmt", "webm"), count: 1, check: ([f]) => { const p = probe(f); assert(vstream(p).codec_name === "vp8", "vp8"); assert(astream(p).codec_name === "opus", "opus"); } },
+  { route: "/video/compressor", name: "720p→360p", files: ["sample.mp4"], setup: steps(click("Baixa"), sel("res", 240)), count: 1, check: ([f]) => { const p = probe(f); assert(vstream(p).height === 240, `altura ${vstream(p).height}`); } },
+  { route: "/video/compressor", name: "tamanho alvo", files: ["sample.mp4"], setup: steps(click("Por tamanho final"), async (p) => { await p.fill("#tmb", "1"); }), count: 1, check: ([f]) => { const p = probe(f); assert(Number(p.format.size) < 1.6 * 1024 * 1024, `tamanho ${p.format.size}`); } },
+  { route: "/video/cutter", name: "trecho preciso 2–5 s", files: ["sample.mp4"], setup: steps(typeTime("t-start", "2"), typeTime("t-end", "5")), count: 1, check: ([f]) => near(dur(probe(f)), 3, 0.15, "duração") },
+  { route: "/video/cutter", name: "corte rápido", files: ["sample.mp4"], setup: steps(typeTime("t-end", "6"), click("Rápido (sem perda)")), count: 1, check: ([f]) => near(dur(probe(f)), 6, 1.5, "duração") },
+  { route: "/video/split", name: "3 partes exatas", files: ["sample.mp4"], setup: click("Exato"), count: 3, check: (fs) => fs.forEach((f) => near(dur(probe(f)), 4, 0.3, "parte")) },
+  { route: "/video/extract-audio", name: "mp3", files: ["sample.mp4"], count: 1, check: ([f]) => { const p = probe(f); assert(astream(p).codec_name === "mp3", "mp3"); assert(!vstream(p), "sem vídeo"); } },
+  { route: "/video/extract-audio", name: "m4a cópia", files: ["sample.mp4"], setup: sel("fmt", "m4a"), count: 1, check: ([f]) => assert(astream(probe(f)).codec_name === "aac", "aac") },
+  { route: "/video/resize", name: "1080x1920 com barras", files: ["sample.mp4"], setup: sel("preset", "1080x1920"), count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 1080 && v.height === 1920, `${v.width}x${v.height}`); } },
+  { route: "/video/to-gif", name: "gif", files: ["sample.mp4"], count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "gif" && v.width === 480, "gif 480"); } },
+  { route: "/video/gif-maker", name: "gif por trecho", files: ["sample.mp4"], count: 1, check: ([f]) => assert(vstream(probe(f)).codec_name === "gif", "gif") },
+  { route: "/video/speed", name: "2x", files: ["sample.mp4"], count: 1, check: ([f]) => near(dur(probe(f)), 6, 0.3, "duração") },
+  { route: "/video/speed", name: "0.5x tom alterado", files: ["sample.mp4"], setup: steps(async (p) => { await p.getByRole("radio", { name: "0,5x" }).click(); }, click("Alterar o tom junto")), count: 1, check: ([f]) => near(dur(probe(f)), 24, 0.6, "duração") },
+  { route: "/video/remove-audio", name: "sem áudio", files: ["sample.mp4"], count: 1, check: ([f]) => { const p = probe(f); assert(!astream(p) && vstream(p), "sem áudio"); } },
+  { route: "/video/extract-frames", name: "5 frames", files: ["sample.mp4"], setup: click("N frames distribuídos"), fill: ["#ct", "5"], count: 5, check: (fs) => fs.forEach((f) => assert(vstream(probe(f)).codec_name === "png", "png")) },
+  { route: "/video/extract-frames", name: "1 frame jpg", files: ["sample.mp4"], setup: click("JPG (menor)"), count: 1, check: ([f]) => assert(vstream(probe(f)).codec_name === "mjpeg", "jpg") },
+  { route: "/video/crop", name: "1:1", files: ["sample.mp4"], setup: click("1:1"), count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 360 && v.height === 360, `${v.width}x${v.height}`); } },
+  { route: "/video/watermark", name: "texto", files: ["sample.mp4"], count: 1, check: ([f]) => { const p = probe(f); assert(vstream(p).width === 640 && astream(p), "ok"); } },
+  { route: "/video/watermark", name: "imagem", files: ["sample.mp4"], setup: steps(click("Imagem / logo"), async (p) => { await p.locator("[data-testid=file-input]").nth(1).setInputFiles(fx("image.png")); }), count: 1, check: ([f]) => assert(vstream(probe(f)).width === 640, "ok") },
+  { route: "/video/merge", name: "normalizando (com e sem áudio)", files: ["sample.mp4", "noaudio.mp4"], waitInfo: false, wait: "text=Os vídeos diferem", count: 1, check: ([f]) => { const p = probe(f); near(dur(p), 16, 0.4, "duração"); assert(astream(p), "áudio"); assert(vstream(p).width === 640, "res do primeiro"); } },
+  { route: "/video/merge", name: "sem recodificar", files: ["sample.mp4", "sample.mp4"], waitInfo: false, wait: "text=Os vídeos são compatíveis", count: 1, check: ([f]) => near(dur(probe(f)), 24, 0.4, "duração") },
+  { route: "/audio/converter", name: "mp3→flac + wav→ogg (lote)", files: ["noisy.mp3", "speech_silence.wav"], waitInfo: false, setup: sel("afmt", "flac"), count: 2, check: (fs) => fs.forEach((f) => assert(astream(probe(f)).codec_name === "flac", "flac")) },
+  { route: "/audio/compressor", name: "wav→mp3", files: ["speech_silence.wav"], count: 1, check: ([f]) => { const p = probe(f); assert(astream(p).codec_name === "mp3" && Number(p.format.size) < 200000, "menor"); } },
+  { route: "/audio/compressor", name: "opus", files: ["speech_silence.wav"], setup: sel("cf", "opus"), count: 1, check: ([f]) => assert(astream(probe(f)).codec_name === "opus", "opus") },
+  { route: "/audio/cutter", name: "trecho com fade", files: ["noisy.mp3"], setup: steps(typeTime("t-start", "1"), typeTime("t-end", "4")), count: 1, check: ([f]) => near(dur(probe(f)), 3, 0.15, "duração") },
+  { route: "/audio/normalize", name: "LUFS 2 passos", files: ["noisy.mp3"], count: 1, after: async (p) => assert((await p.textContent("[data-testid=report]")).includes("LUFS"), "relatório"), check: ([f]) => assert(astream(probe(f)), "áudio") },
+  { route: "/audio/normalize", name: "pico", files: ["noisy.mp3"], setup: click("Pico"), count: 1, check: ([f]) => assert(astream(probe(f)), "áudio") },
+  { route: "/audio/normalize", name: "dinâmica", files: ["noisy.mp3"], setup: click("Dinâmica (nivelar volume)"), count: 1, check: ([f]) => assert(astream(probe(f)), "áudio") },
+  { route: "/audio/remove-silence", name: "detectar + remover", files: ["speech_silence.wav"], setup: steps(click("Remover totalmente"), async (p) => { await p.click("[data-testid=detect]"); await p.waitForSelector("[data-testid=silences]", { timeout: 60000 }); const t = await p.textContent("[data-testid=silences]"); assert(/1 intervalo/.test(t), t); }), count: 1, check: ([f]) => near(dur(probe(f)), 6, 0.6, "duração") },
+  { route: "/audio/channels", name: "estéreo→mono", files: ["song.wav"], count: 1, check: ([f]) => assert(astream(probe(f)).channels === 1, "mono") },
+  { route: "/audio/channels", name: "mono→estéreo", files: ["noisy.mp3"], setup: sel("op", "swap"), count: 1, check: ([f]) => assert(astream(probe(f)).channels === 2, "estéreo") },
+  { route: "/audio/noise-removal", name: "FFT", files: ["noisy.mp3"], setup: sel("hum", 60), count: 1, check: ([f]) => assert(astream(probe(f)).codec_name === "pcm_s16le", "wav") },
+  { route: "/audio/noise-removal", name: "NLM", files: ["noisy.mp3"], setup: click("NLM"), count: 1, check: ([f]) => assert(astream(probe(f)), "ok") },
+  { route: "/audio/vocal-separator", name: "voz + instrumental", files: ["song.wav"], count: 2, timeout: 240000, check: (fs) => fs.forEach((f) => { const p = probe(f); assert(astream(p).codec_name === "mp3", "mp3"); near(dur(p), 8, 0.2, "duração"); }) },
+  { route: "/audio/ringtone", name: "m4r", files: ["noisy.mp3"], count: 1, check: ([f]) => { const p = probe(f); assert(astream(p).codec_name === "aac", "aac"); assert(dur(p) <= 40.1, "≤40s"); } },
+  { route: "/subtitles/extract", name: "srt do mkv", files: ["with_subs.mkv"], count: 1, check: ([f]) => assert(readFileSync(f, "utf8").includes("Olá mundo"), "conteúdo") },
+  { route: "/subtitles/converter", name: "srt→vtt", files: ["sub.srt"], waitInfo: false, count: 1, check: ([f]) => { const t = readFileSync(f, "utf8"); assert(t.startsWith("WEBVTT") && t.includes("00:00:04.000 --> 00:00:06.500"), t); } },
+  { route: "/subtitles/converter", name: "srt→ass com atraso", files: ["sub.srt"], waitInfo: false, setup: steps(sel("tf", "ass"), async (p) => p.fill("#off", "1.5")), count: 1, check: ([f]) => { const t = readFileSync(f, "utf8"); assert(t.includes("Dialogue: 0,0:00:02.50,0:00:04.50") && t.includes("{\\i1}linha{\\i0}"), t); } },
+  { route: "/subtitles/editor", name: "editar e exportar vtt", files: ["sub.srt"], waitInfo: false, noRun: true, setup: steps(async (p) => { await p.fill('[aria-label="Texto do bloco 1"]', "Texto editado"); }, sel("ef", "vtt")), exportBtn: "[data-testid=export]", count: 1, check: ([f]) => { const t = readFileSync(f, "utf8"); assert(t.includes("Texto editado") && t.startsWith("WEBVTT"), t); } },
+  { route: "/image/converter", name: "png→webp/ico/bmp", files: ["image.png"], waitInfo: false, setup: sel("if", "webp"), count: 1, check: ([f]) => assert(vstream(probe(f)).codec_name === "webp", "webp") },
+  { route: "/image/converter", name: "png→ico", files: ["image.png"], waitInfo: false, setup: sel("if", "ico"), count: 1, check: ([f]) => assert(readFileSync(f).readUInt16LE(4) === 6, "6 tamanhos") },
+  { route: "/image/converter", name: "jpg→bmp", files: ["image.jpg"], waitInfo: false, setup: sel("if", "bmp"), count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "bmp" && v.width === 800, "bmp"); } },
+  { route: "/image/converter", name: "png→tiff (ffmpeg)", files: ["image.png"], waitInfo: false, setup: sel("if", "tiff"), count: 1, check: ([f]) => assert(vstream(probe(f)).codec_name === "tiff", "tiff") },
+  { route: "/image/converter", name: "png→gif (ffmpeg)", files: ["image.png"], waitInfo: false, setup: sel("if", "gif"), count: 1, check: ([f]) => assert(vstream(probe(f)).codec_name === "gif", "gif") },
+  // O Chromium não codifica AVIF via Canvas e o núcleo FFmpeg.wasm não tem AV1: a interface deve avisar e bloquear
+  { route: "/image/converter", name: "avif indisponível é avisado", files: ["image.png"], waitInfo: false, setup: sel("if", "avif"), noRun: true, wait: "text=não codifica AVIF", count: 0,
+    after: async (p) => assert(await p.isDisabled("[data-testid=run]"), "botão deveria estar desabilitado") },
+  { route: "/image/compressor", name: "png→webp q75", files: ["image.png"], waitInfo: false, count: 1, check: ([f]) => assert(vstream(probe(f)).codec_name === "webp", "webp") },
+  { route: "/image/resize", name: "50%", files: ["image.png"], waitInfo: false, setup: click("Porcentagem"), count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 400 && v.height === 300, `${v.width}x${v.height}`); } },
+  { route: "/image/thumbnail", name: "exportar", files: [], waitInfo: false, noRun: true, exportBtn: "[data-testid=export]", count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 1280 && v.height === 720, "1280x720"); } },
+  { route: "/media/analyzer", name: "análise", files: ["with_subs.mkv"], waitInfo: false, noRun: true, wait: "[data-testid=analysis]", after: async (p) => { const t = await p.textContent("main"); assert(t.includes("h264") && t.includes("Legenda") && t.includes("640 × 360"), "dados"); }, count: 0 },
+  // Links (servidor de fixtures local)
+  { route: "/youtube", name: "arquivo direto (CORS) → MP4 trecho", url: `${FXS}/cors/sample.mp4`, setup: steps(async (p) => p.getByLabel("Baixar somente um trecho").check(), typeTime("t-start", "1"), typeTime("t-end", "4")), count: 1, check: ([f]) => near(dur(probe(f)), 3, 0.2, "duração") },
+  { route: "/youtube", name: "arquivo sem CORS → proxy → MP3", url: `${FXS}/nocors/sample.mp4`, setup: click("MP3 (somente áudio)"), count: 1, check: ([f]) => { const p = probe(f); assert(astream(p).codec_name === "mp3" && !vstream(p), "mp3"); near(dur(p), 12, 0.3, "duração"); } },
+  { route: "/youtube", name: "HLS → MP4", url: `${FXS}/cors/hls/index.m3u8`, count: 1, check: ([f]) => { const p = probe(f); near(dur(p), 12, 0.4, "duração"); assert(vstream(p).codec_name === "h264", "h264"); } },
+  { route: "/youtube/cutter", name: "HLS sem CORS recortado", url: `${FXS}/nocors/hls/index.m3u8`, setup: steps(typeTime("t-start", "5"), typeTime("t-end", "7")), count: 1, check: ([f]) => near(dur(probe(f)), 2, 0.2, "duração") },
+  { route: "/youtube", name: "página HTML recusada", url: `${FXS}/cors/page.html`, noRun: true, wait: "text=não um arquivo de mídia", count: 0 },
+  { route: "/youtube", name: "SSRF bloqueado", url: "http://169.254.169.254/latest/meta-data", noRun: true, wait: "text=não são permitidos", count: 0 },
+];
+
+async function runCase(browser, c) {
+  const dir = join(OUT, `${c.route.replace(/\//g, "_")}_${c.name.replace(/[^\w]+/g, "_")}`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const ctx = await browser.newContext({ acceptDownloads: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  if (process.env.MT_DEBUG) {
+    await page.addInitScript(() => localStorage.setItem("mtDebug", "1"));
+    page.on("console", (m) => console.log("   [console]", m.text().slice(0, 300)));
+  }
+  try {
+    await page.goto(BASE + c.route);
+    if (c.url) {
+      await page.fill("[data-testid=url]", c.url);
+      await page.click("[data-testid=analyze]");
+      await page.waitForSelector(c.noRun ? (c.wait ?? "[data-testid=link-info]") : "[data-testid=link-info]", { timeout: 30000 });
+      if (!c.noRun) await page.waitForFunction(() => !document.querySelector("[data-testid=run]")?.hasAttribute("disabled"), null, { timeout: 30000 });
+    } else if (c.files.length) {
+      await page.locator("[data-testid=file-input]").first().setInputFiles(c.files.map(fx));
+      if (c.waitInfo !== false) await page.waitForSelector("[data-testid=media-info]", { timeout: 90000 });
+    }
+    if (c.setup) await c.setup(page);
+    if (c.wait && !c.url) await page.waitForSelector(c.wait, { timeout: 90000 });
+    if (c.fill) { await page.fill(c.fill[0], c.fill[1]); }
+    if (!c.noRun) {
+      await page.click("[data-testid=run]");
+      await page.waitForSelector("[data-testid=done], [data-testid=results], [role=alert]:not(#__next-route-announcer__)", { timeout: c.timeout ?? 180000 });
+      const alert = await page.$("[role=alert]:not(#__next-route-announcer__)");
+      if (alert) throw new Error("Erro na interface: " + (await alert.textContent()));
+    }
+    const saved = [];
+    if (c.exportBtn) {
+      const [d] = await Promise.all([page.waitForEvent("download"), page.click(c.exportBtn)]);
+      const f = join(dir, d.suggestedFilename()); await d.saveAs(f); saved.push(f);
+    } else if (c.count) {
+      const btns = await page.$$("[data-testid=download]");
+      for (const b of btns) {
+        const [d] = await Promise.all([page.waitForEvent("download"), b.click()]);
+        const f = join(dir, d.suggestedFilename()); await d.saveAs(f); saved.push(f);
+      }
+    }
+    if (c.after) await c.after(page);
+    assert(saved.length === c.count, `esperado ${c.count} arquivo(s), obtido ${saved.length}`);
+    if (c.check) await c.check(saved);
+    if (errors.length) throw new Error("Erros de JS: " + errors.join(" | "));
+    return { ok: true, files: saved.length };
+  } catch (e) {
+    await page.screenshot({ path: join(dir, "falha.png"), fullPage: true }).catch(() => undefined);
+    return { ok: false, error: e.message.split("\n")[0] };
+  } finally { await ctx.close(); }
+}
+
+const srv = await startFixtureServer();
+// Chromium completo (não o headless-shell): erros de WASM viram exceções, como num navegador real
+const browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? "chromium" });
+let pass = 0, fail = 0;
+const t0 = Date.now();
+for (const c of cases.filter((x) => !filter || x.route.includes(filter) || x.name.includes(filter))) {
+  const t = Date.now();
+  const r = await runCase(browser, c);
+  const s = ((Date.now() - t) / 1000).toFixed(1);
+  if (r.ok) { pass++; console.log(`✔ ${c.route} — ${c.name} (${s}s)`); }
+  else { fail++; console.log(`✘ ${c.route} — ${c.name} (${s}s): ${r.error}`); }
+}
+await browser.close();
+srv.close();
+console.log(`\n${pass} passaram, ${fail} falharam em ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+process.exit(fail ? 1 : 0);

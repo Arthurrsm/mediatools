@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+/*
+ * ─── Tokens visuais ─────────────────────────────────
+ * TODAS as cores do site saem daqui. Para trocar a paleta,
+ * troque apenas os valores abaixo (tema escuro em :root, claro em .light).
+ */
+:root {
+  --bg: #0b0e14;
+  --surface: #121722;
+  --surface-2: #19202e;
+  --border: #252e3f;
+  --text: #e8edf5;
+  --muted: #94a0b4;
+  --brand: #2ee6a6;        /* cor principal */
+  --brand-strong: #19c98c; /* hover */
+  --brand-contrast: #04140e; /* texto sobre a cor principal */
+  --accent: #5b8cff;       /* cor secundária */
+  --danger: #ff5d6c;
+  --warning: #ffb547;
+  --success: #2ee6a6;
+  --radius: 12px;
+  color-scheme: dark;
+}
+
+.light {
+  --bg: #f5f7fb;
+  --surface: #ffffff;
+  --surface-2: #eef1f7;
+  --border: #dbe1ec;
+  --text: #121826;
+  --muted: #5b667a;
+  --brand: #0fa875;
+  --brand-strong: #0b8a60;
+  --brand-contrast: #ffffff;
+  --accent: #3463e0;
+  --danger: #d9364a;
+  --warning: #b86e00;
+  --success: #0fa875;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-contrast: var(--brand-contrast);
+  --color-accent: var(--accent);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --radius-card: var(--radius);
+  --font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html { background: var(--bg); }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+
+input[type="range"] { accent-color: var(--brand); }
+
+.field {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+.field:focus { outline: none; border-color: var(--brand); }
+select.field { appearance: auto; }
+
+.checker {
+  background-color: var(--surface-2);
+  background-image:
+    linear-gradient(45deg, var(--border) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--border) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--border) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--border) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
