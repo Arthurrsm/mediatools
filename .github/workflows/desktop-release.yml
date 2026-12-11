@@ -1,0 +1,54 @@
+name: Publicar app para Windows
+
+# Roda quando uma tag de versão do app é enviada, ex.: desktop-v1.0.1
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dependências do MediaTools
+        run: npm ci
+      - name: Dependências do app
+        working-directory: desktop
+        run: npm ci
+      - name: yt-dlp e FFmpeg
+        working-directory: desktop
+        run: npm run binarios
+      - name: Site estático com o yt-dlp
+        working-directory: desktop
+        run: npm run mt
+      - name: Pacote
+        working-directory: desktop
+        run: npm run pacote
+      - name: NSIS
+        run: choco install nsis -y --no-progress
+      - name: Instalador
+        working-directory: desktop
+        run: npm run instalador
+      - name: Publicar a versão
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          gh release create "$GITHUB_REF_NAME" "dist/MediaTools-Setup-$VERSION.exe" \
+            --title "MediaTools para Windows $VERSION" --notes-file RELEASE.md
+      - name: Guardar o instalador (execução manual)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediaTools-Setup
+          path: desktop/dist/MediaTools-Setup-*.exe
