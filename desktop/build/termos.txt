@@ -1,0 +1,14 @@
+﻿MediaTools – Termos de uso
+
+O MediaTools é um programa para uso pessoal. Ele roda inteiramente no seu
+computador: nenhum arquivo é enviado para servidores de terceiros pelo programa.
+
+Componentes incluídos:
+ - yt-dlp (Unlicense) – https://github.com/yt-dlp/yt-dlp
+ - FFmpeg (GPL) – https://ffmpeg.org – compilação de https://github.com/yt-dlp/FFmpeg-Builds
+ - Electron (MIT) – https://www.electronjs.org
+
+Ao baixar vídeos de sites, respeite os direitos autorais e os termos de uso de
+cada site. Baixe apenas conteúdo que você tem direito de usar.
+
+O programa é fornecido "como está", sem garantias de qualquer tipo.

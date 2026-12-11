@@ -1,0 +1,60 @@
+{
+  "name": "mediatools-local",
+  "version": "1.0.1",
+  "description": "MediaTools no seu computador, com yt-dlp e FFmpeg",
+  "main": "src/main.cjs",
+  "author": "Arthurrsm",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "mt": "node scripts/build-mediatools.mjs",
+    "binarios": "node scripts/baixar-binarios.mjs",
+    "start": "electron .",
+    "pacote": "electron-builder --win --x64 --dir --publish never",
+    "instalador": "node scripts/instalador.mjs"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0",
+    "resedit": "^2.0.0"
+  },
+  "build": {
+    "appId": "com.arthurrsm.mediatools",
+    "productName": "MediaTools",
+    "executableName": "MediaTools",
+    "copyright": "Uso pessoal",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "servidor",
+        "to": "servidor",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "afterPack": "build/afterPack.cjs",
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Arthurrsm/mediatools.git"
+  }
+}

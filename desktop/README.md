@@ -1,0 +1,66 @@
+# MediaTools para Windows
+
+App para Windows que traz o MediaTools inteiro para o seu computador. As ferramentas **"Vídeo por link"** e **"Recortar por link"** passam a usar o [yt-dlp](https://github.com/yt-dlp/yt-dlp) e o [FFmpeg](https://ffmpeg.org) nativos, e com isso aceitam páginas do YouTube, Vimeo, TikTok, Instagram e outros sites. A comparação com a versão online está no [README principal](../README.md#duas-versões-online-e-app-para-windows).
+
+**Baixar:** [página de Releases](https://github.com/Arthurrsm/mediatools/releases/latest) → `MediaTools-Setup-<versão>.exe`.
+
+## Como funciona
+
+- **Janela:** o programa (Electron) abre uma janela própria.
+- **Servidor local:** um servidor interno (`servidor/server.mjs`) roda só em `127.0.0.1`, então não fica acessível na rede. Ele serve:
+  - a versão estática do site (`servidor/mt`);
+  - as rotas `/api/link/*`;
+  - os downloads feitos com o yt-dlp.
+- **Runtime JavaScript:** o próprio executável do programa, com `ELECTRON_RUN_AS_NODE=1`, roda o servidor. Ele também serve de runtime JavaScript para o yt-dlp, que precisa de um para o YouTube.
+- **Atualização do yt-dlp:** ele se atualiza sozinho uma vez por dia (`yt-dlp -U`). Também dá para atualizar pelo menu **Ajuda → Atualizar o yt-dlp agora**.
+- **Registros:** ficam em `%APPDATA%\MediaTools\logs\mediatools.log`, ou no menu **Ajuda → Abrir pasta de registros** (aperte Alt para mostrar o menu).
+- **Isolamento do site:** o código que liga o yt-dlp às ferramentas (`overlay/LocalYtdlp.tsx`) só entra na cópia temporária usada para gerar `servidor/mt`. O site da Vercel não é alterado.
+
+## Gerar o instalador
+
+Requisitos: Node.js 22, as dependências do MediaTools instaladas na raiz do repositório (`npm install`) e o [NSIS 3](https://nsis.sourceforge.io). No Linux, o NSIS se instala com `apt install nsis`.
+
+Rode os comandos dentro de `desktop/`:
+
+```bash
+npm ci
+```
+
+```bash
+npm run binarios
+```
+
+Esse comando baixa o yt-dlp e o FFmpeg oficiais para `servidor/bin`.
+
+```bash
+npm run mt
+```
+
+Esse comando gera `servidor/mt`, a versão estática do site com o yt-dlp nas ferramentas de link.
+
+```bash
+npm run pacote
+```
+
+Esse comando gera `dist/win-unpacked`, o programa pronto. Para testar sem instalar, rode `npm start`.
+
+```bash
+npm run instalador
+```
+
+Esse comando gera `dist/MediaTools-Setup-<versão>.exe`.
+
+A versão vem do `package.json`. O instalador é feito em português, com o NSIS e o Modern UI 2:
+
+- telas de boas-vindas, termos, escolha da pasta e conclusão;
+- atalhos na Área de Trabalho e no menu Iniciar;
+- entrada em "Aplicativos instalados";
+- não pede administrador (instala em `%LOCALAPPDATA%\Programs\MediaTools`).
+
+## Componentes de terceiros
+
+- **yt-dlp:** Unlicense. Baixado de <https://github.com/yt-dlp/yt-dlp/releases>.
+- **FFmpeg:** GPL. Compilação "shared" de <https://github.com/yt-dlp/FFmpeg-Builds>. O código-fonte está disponível no mesmo endereço.
+- **Electron:** MIT.
+
+Use para conteúdo que você tem direito de baixar e respeite os termos de cada site.

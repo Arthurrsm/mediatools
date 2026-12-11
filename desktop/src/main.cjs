@@ -1,0 +1,229 @@
+// MediaTools (aplicativo do Windows): abre o site MediaTools numa janela própria, servido por um
+// servidor local (só em 127.0.0.1) que usa o yt-dlp e o FFmpeg que vêm junto com o programa.
+const { app, BrowserWindow, Menu, shell, dialog } = require("electron");
+const { spawn, execFile } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
+const fs = require("node:fs");
+const http = require("node:http");
+const net = require("node:net");
+const path = require("node:path");
+
+const ICON = path.join(__dirname, "icon.ico");
+const SERVER_DIR = app.isPackaged ? path.join(process.resourcesPath, "servidor") : path.join(__dirname, "..", "servidor");
+const YTDLP = path.join(SERVER_DIR, "bin", process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
+const TOKEN = randomUUID();
+const PREFERRED_PORT = 5178;
+
+let win = null;
+let server = null;
+let port = 0;
+let quitting = false;
+let logStream = null;
+
+function log(...a) {
+  const line = `[${new Date().toISOString()}] ${a.join(" ")}\n`;
+  try { logStream?.write(line); } catch { /* ignora */ }
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  app.whenReady().then(start);
+}
+
+function freePort(wanted) {
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.once("error", () => {
+      const s2 = net.createServer();
+      s2.listen(0, "127.0.0.1", () => { const p = s2.address().port; s2.close(() => resolve(p)); });
+    });
+    s.listen(wanted, "127.0.0.1", () => s.close(() => resolve(wanted)));
+  });
+}
+
+function startServer() {
+  server = spawn(process.execPath, [path.join(SERVER_DIR, "server.mjs")], {
+    cwd: SERVER_DIR,
+    // ELECTRON_RUN_AS_NODE faz o executável do programa funcionar como Node.js: roda o servidor e
+    // também serve de runtime JavaScript para o yt-dlp (necessário para o YouTube).
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", PORT: String(port), MT_TOKEN: TOKEN },
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  server.stdout.on("data", (c) => {
+    const t = String(c);
+    log("[servidor]", t.trim());
+    if (/rodando em/i.test(t)) serverUp?.();
+  });
+  server.stderr.on("data", (c) => log("[servidor:erro]", String(c).trim()));
+  server.on("exit", (code) => {
+    log("servidor saiu com código", code);
+    server = null;
+    if (!quitting && win) {
+      dialog.showMessageBox(win, {
+        type: "error", title: "MediaTools",
+        message: "O servidor interno do MediaTools parou.",
+        detail: "Feche e abra o programa de novo. Se continuar, reinstale o MediaTools.",
+      });
+    }
+  });
+}
+
+let serverUp = null;
+/** Espera o servidor ficar pronto: pelo aviso que ele imprime ao abrir a porta ou por uma página leve.
+ *  (Não usa /api/check: ele roda o yt-dlp, que no Windows demora a abrir na primeira vez.) */
+function waitReady(timeoutMs = 90000) {
+  const t0 = Date.now();
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const ok = () => { if (!done) { done = true; serverUp = null; resolve(); } };
+    serverUp = ok;
+    const tryOnce = () => {
+      if (done) return;
+      const req = http.get({ host: "127.0.0.1", port, path: "/icon.svg", timeout: 10000 }, (res) => {
+        res.resume();
+        if (res.statusCode === 200) ok(); else retry();
+      });
+      req.on("error", retry);
+      req.on("timeout", () => { req.destroy(); });
+    };
+    const retry = () => {
+      if (done) return;
+      if (Date.now() - t0 > timeoutMs) return reject(new Error("O servidor interno não respondeu."));
+      setTimeout(tryOnce, 250);
+    };
+    tryOnce();
+  });
+}
+
+function stopServer() {
+  if (!server) return;
+  const s = server;
+  const req = http.request({ host: "127.0.0.1", port, path: "/api/sair", method: "POST", headers: { "x-token": TOKEN }, timeout: 1500 });
+  req.on("error", () => {});
+  req.end();
+  setTimeout(() => {
+    if (s.exitCode !== null) return;
+    if (process.platform === "win32") execFile("taskkill", ["/pid", String(s.pid), "/T", "/F"], () => {});
+    else s.kill("SIGKILL");
+  }, 1500);
+}
+
+/** Atualiza o yt-dlp uma vez por dia, em segundo plano (os sites mudam e o yt-dlp acompanha). */
+function updateYtdlp(manual = false) {
+  const stamp = path.join(app.getPath("userData"), "ytdlp-update.txt");
+  if (!manual) {
+    try { if (Date.now() - Number(fs.readFileSync(stamp, "utf8")) < 20 * 3600 * 1000) return; } catch { /* nunca atualizou */ }
+  }
+  if (!fs.existsSync(YTDLP)) return;
+  const args = ["-U", ...(process.platform === "win32" ? ["--compat-options", "no-certifi"] : [])];
+  execFile(YTDLP, args, { windowsHide: true, timeout: 180000 }, (err, out, errOut) => {
+    const text = `${out || ""}${errOut || ""}`.trim();
+    log("[yt-dlp -U]", text || String(err));
+    if (!err) try { fs.writeFileSync(stamp, String(Date.now())); } catch { /* ignora */ }
+    if (manual && win) {
+      dialog.showMessageBox(win, {
+        type: err ? "warning" : "info", title: "Atualizar yt-dlp",
+        message: err ? "Não foi possível atualizar o yt-dlp agora." : "yt-dlp verificado.",
+        detail: text.split("\n").slice(-3).join("\n"),
+      });
+    }
+  });
+}
+
+function buildMenu() {
+  const home = () => win?.loadURL(`http://127.0.0.1:${port}/`);
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: "Arquivo", submenu: [
+      { label: "Página inicial", accelerator: "Alt+Home", click: home },
+      { role: "reload", label: "Recarregar" },
+      { type: "separator" },
+      { role: "quit", label: "Sair" },
+    ] },
+    { label: "Exibir", submenu: [
+      { role: "zoomIn", label: "Aumentar zoom" },
+      { role: "zoomOut", label: "Diminuir zoom" },
+      { role: "resetZoom", label: "Zoom normal" },
+      { type: "separator" },
+      { role: "togglefullscreen", label: "Tela cheia" },
+    ] },
+    { label: "Ajuda", submenu: [
+      { label: "Atualizar o yt-dlp agora", click: () => updateYtdlp(true) },
+      { label: "Abrir pasta de registros", click: () => shell.openPath(app.getPath("logs")) },
+      { type: "separator" },
+      { role: "toggleDevTools", label: "Ferramentas do desenvolvedor" },
+      { label: `Sobre o MediaTools ${app.getVersion()}`, click: () => dialog.showMessageBox(win, {
+        type: "info", title: "MediaTools", message: `MediaTools ${app.getVersion()}`,
+        detail: "Tudo roda no seu computador: vídeos por link com yt-dlp, edição com FFmpeg e as ferramentas do MediaTools.",
+      }) },
+    ] },
+  ]));
+}
+
+const LOADING = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0f14;color:#cbd5e1;font:15px system-ui,sans-serif">
+<div style="text-align:center"><div style="width:34px;height:34px;margin:0 auto 14px;border:3px solid #1f2937;border-top-color:#2ee6a6;border-radius:50%;animation:s 1s linear infinite"></div>Abrindo o MediaTools…</div>
+<style>@keyframes s{to{transform:rotate(360deg)}}</style></body></html>`)}`;
+
+async function start() {
+  fs.mkdirSync(app.getPath("logs"), { recursive: true });
+  logStream = fs.createWriteStream(path.join(app.getPath("logs"), "mediatools.log"), { flags: "w" });
+  buildMenu();
+
+  win = new BrowserWindow({
+    width: 1440, height: 920, minWidth: 900, minHeight: 600,
+    title: "MediaTools", icon: ICON, backgroundColor: "#0b0f14", autoHideMenuBar: true, show: false,
+    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false },
+  });
+  win.once("ready-to-show", () => win.show());
+  win.loadURL(LOADING);
+  win.on("closed", () => { win = null; });
+
+  const isLocal = (u) => { try { const x = new URL(u); return x.hostname === "127.0.0.1" && x.port === String(port); } catch { return false; } };
+  // Links externos abrem no navegador padrão
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isLocal(url)) { win.loadURL(url); return { action: "deny" }; }
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (e, url) => {
+    if (isLocal(url) || url.startsWith("data:")) return;
+    e.preventDefault();
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+  });
+  // Menu do botão direito (copiar/colar links etc.)
+  win.webContents.on("context-menu", (_e, p) => {
+    const f = p.editFlags, items = [];
+    if (p.isEditable) items.push({ role: "cut", label: "Recortar", enabled: f.canCut }, { role: "copy", label: "Copiar", enabled: f.canCopy }, { role: "paste", label: "Colar", enabled: f.canPaste }, { type: "separator" }, { role: "selectAll", label: "Selecionar tudo" });
+    else if (p.selectionText) items.push({ role: "copy", label: "Copiar" });
+    if (p.linkURL && /^https?:/i.test(p.linkURL) && !isLocal(p.linkURL)) items.push({ label: "Abrir link no navegador", click: () => shell.openExternal(p.linkURL) });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+  // Downloads: pergunta onde salvar (o Electron mostra a janela "Salvar como")
+  win.webContents.session.on("will-download", (_e, item) => {
+    item.once("done", (_ev, state) => {
+      if (state === "completed" && win) win.setProgressBar(-1);
+    });
+  });
+
+  port = await freePort(PREFERRED_PORT);
+  log("iniciando servidor na porta", port, "pasta", SERVER_DIR);
+  startServer();
+  try {
+    await waitReady();
+    win?.loadURL(`http://127.0.0.1:${port}/`);
+    setTimeout(() => updateYtdlp(false), 8000);
+  } catch (e) {
+    log("falha ao iniciar:", e.message);
+    dialog.showErrorBox("MediaTools", `Não foi possível iniciar o MediaTools.\n\n${e.message}\n\nVeja o registro em: ${app.getPath("logs")}`);
+    app.quit();
+  }
+}
+
+app.on("before-quit", () => { quitting = true; stopServer(); });
+app.on("window-all-closed", () => app.quit());

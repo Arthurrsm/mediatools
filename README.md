@@ -11,6 +11,25 @@ O planejamento técnico, os limites da Vercel e a matriz de viabilidade completa
 
 ---
 
+## Duas versões: online e app para Windows
+
+| | **MediaTools online** | **MediaTools para Windows** |
+|---|---|---|
+| Onde usar | No navegador, em <https://mediatools-one.vercel.app> | Programa instalado no Windows 10/11 (64 bits) |
+| Instalação | Nenhuma: funciona em qualquer computador, tablet ou celular | Baixe o instalador em [Releases](https://github.com/Arthurrsm/mediatools/releases/latest) (cerca de 180 MB) |
+| Ferramentas de vídeo, áudio, legendas e imagem | Todas, processadas no próprio navegador | As mesmas, também no seu computador (as que não precisam de internet funcionam offline) |
+| "Vídeo por link" e "Recortar por link" | Só links diretos de arquivos de mídia (`.mp4`, `.webm`, `.m3u8`, `.mpd`…) | Também páginas de vídeo (YouTube, Vimeo, TikTok, Instagram e [outros sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)), com o **yt-dlp** e o **FFmpeg** nativos |
+| Tamanho dos arquivos | Limitado pela memória do navegador (até ~2 GB no computador, ~400 MB no celular) | Downloads por link sem limite de tamanho (o arquivo é baixado pelo yt-dlp, não pelo navegador) |
+| Atualização | Automática: o site é sempre a versão mais recente | Instale a versão nova por cima. O yt-dlp se atualiza sozinho uma vez por dia |
+
+Em resumo: use a versão online para o dia a dia sem instalar nada. Use o app para Windows quando precisar baixar ou recortar vídeos de sites como o YouTube, ou arquivos muito grandes.
+
+> O instalador não tem assinatura digital, então o Windows pode mostrar "O Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**.
+>
+> Baixe apenas conteúdo que você tem direito de usar e respeite os termos de cada site.
+
+O código do app fica em [`desktop/`](desktop/README.md). Ele não é publicado na Vercel: o site continua sem o yt-dlp.
+
 ## Requisitos
 
 - **Node.js 20.9 ou superior** (recomendado: 22 LTS)
