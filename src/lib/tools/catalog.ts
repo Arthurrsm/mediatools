@@ -118,10 +118,10 @@ export const tools: ToolDef[] = [
   {
     id: "video-extract-frames", route: "/video/extract-frames", category: "video",
     title: "Extrator de frames", short: "Extrair frames",
-    description: "Capture um frame em um instante específico ou vários frames em intervalos, exportando PNG ou JPG.",
-    keywords: ["frame", "quadro", "captura", "screenshot", "imagem", "png", "jpg"],
+    description: "Capture um frame em um instante exato, um a cada X segundos ou N frames distribuídos num trecho, em PNG, JPG ou WebP. Veja tudo numa galeria, baixe em ZIP ou abra qualquer frame no editor de imagens.",
+    keywords: ["frame", "quadro", "captura", "screenshot", "imagem", "png", "jpg", "webp", "print"],
     icon: "frames", viability: "full", engine: FF,
-    related: ["image-thumbnail", "video-to-gif", "image-converter"],
+    related: ["image-editor", "image-thumbnail", "video-to-gif"],
   },
   {
     id: "video-crop", route: "/video/crop", category: "video",
@@ -263,6 +263,14 @@ export const tools: ToolDef[] = [
 
   // ───────────── E — IMAGEM ─────────────
   {
+    id: "image-editor", route: "/image/editor", category: "image",
+    title: "Editor de imagens", short: "Editar imagem",
+    description: "Recorte, gire, espelhe, redimensione, ajuste brilho, contraste e cores, escreva textos com contorno e exporte em PNG, JPG ou WebP, com desfazer e refazer.",
+    keywords: ["editor", "editar", "recortar", "girar", "texto", "brilho", "contraste", "filtro", "imagem", "foto"],
+    icon: "editor", viability: "full", engine: "Canvas (local)", popular: true,
+    related: ["video-extract-frames", "image-thumbnail", "image-compressor"],
+  },
+  {
     id: "image-converter", route: "/image/converter", category: "image",
     title: "Conversor de imagens", short: "Converter imagem",
     description: "Converta imagens entre PNG, JPG, WebP, AVIF, BMP, GIF, ICO e TIFF, uma ou várias de uma vez.",
@@ -292,7 +300,7 @@ export const tools: ToolDef[] = [
     description: "Crie capas para vídeos com fundo, imagens e textos arrastáveis, em tamanhos prontos (YouTube, Shorts, Instagram) ou personalizados.",
     keywords: ["thumbnail", "capa", "miniatura", "youtube", "banner"],
     icon: "thumbnail", viability: "full", engine: "Canvas (local)",
-    related: ["video-extract-frames", "image-converter", "image-resize"],
+    related: ["image-editor", "video-extract-frames", "image-converter"],
   },
 
   // ───────────── F — ANÁLISE ─────────────

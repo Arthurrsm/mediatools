@@ -2,7 +2,7 @@
 
 Plataforma web de ferramentas multimídia (vídeo, áudio, legendas, imagem, análise e links) com **processamento local no navegador**. Ela foi pensada para rodar no **plano Hobby da Vercel com custo zero**: não usa servidores pagos, filas, banco de dados nem APIs pagas.
 
-- 34 ferramentas, cada uma com rota própria, upload, configurações, progresso, resultado e download.
+- 35 ferramentas, cada uma com rota própria, upload, configurações, progresso, resultado e download.
 - O processamento roda no dispositivo do usuário: FFmpeg.wasm, Whisper (Transformers.js), Web Workers, Canvas e Web Audio API. Os arquivos **não são enviados** para servidores.
 - O servidor só faz duas coisas leves: ler metadados de links (`/api/link/info`) e servir um proxy em pedaços de 4 MB para links diretos sem CORS (`/api/link/proxy`). Os dois têm proteção contra SSRF e rate limiting.
 - Tema escuro por padrão, com alternância para o claro. Toda a identidade visual sai de tokens CSS (veja "Identidade visual").
@@ -152,7 +152,7 @@ src/
     audio/ subtitles/  Bibliotecas de domínio (PCM/WAV/FFT/separação, parsers de
     image/ link/       legenda, codecs de imagem, download e HLS)
     server/            SSRF guard e rate limit (somente servidor)
-    tools/             Catálogo das 34 ferramentas (fonte única de nomes, rotas,
+    tools/             Catálogo das 35 ferramentas (fonte única de nomes, rotas,
                        viabilidade, limitações e SEO)
   tools/               Componentes de cada ferramenta
   workers/             Web Workers (separação de voz, Whisper)

@@ -54,7 +54,16 @@ const cases = [
   { route: "/video/speed", name: "0.5x tom alterado", files: ["sample.mp4"], setup: steps(async (p) => { await p.getByRole("radio", { name: "0,5x" }).click(); }, click("Alterar o tom junto")), count: 1, check: ([f]) => near(dur(probe(f)), 24, 0.6, "duração") },
   { route: "/video/remove-audio", name: "sem áudio", files: ["sample.mp4"], count: 1, check: ([f]) => { const p = probe(f); assert(!astream(p) && vstream(p), "sem áudio"); } },
   { route: "/video/extract-frames", name: "5 frames", files: ["sample.mp4"], setup: click("N frames distribuídos"), fill: ["#ct", "5"], count: 5, check: (fs) => fs.forEach((f) => assert(vstream(probe(f)).codec_name === "png", "png")) },
-  { route: "/video/extract-frames", name: "1 frame jpg", files: ["sample.mp4"], setup: click("JPG (menor)"), count: 1, check: ([f]) => assert(vstream(probe(f)).codec_name === "mjpeg", "jpg") },
+  { route: "/video/extract-frames", name: "1 frame jpg", files: ["sample.mp4"], setup: click("JPG"), count: 1, check: ([f]) => assert(vstream(probe(f)).codec_name === "mjpeg", "jpg") },
+  { route: "/video/extract-frames", name: "a cada 4 s em webp (trecho inteiro)", files: ["sample.mp4"], setup: steps(click("A cada X segundos"), click("WebP")), fill: ["#iv", "4"], count: 3,
+    check: (fs) => fs.forEach((f) => assert(vstream(probe(f)).codec_name === "webp", "webp")) },
+  { route: "/video/extract-frames", name: "trecho 2–6 s a cada 2 s → editar", files: ["sample.mp4"], setup: steps(click("A cada X segundos"), typeTime("rs", "2"), typeTime("re", "6")), fill: ["#iv", "2"], count: 3,
+    after: async (p) => {
+      assert((await p.textContent("[data-testid=gallery]")).includes("00:00:06"), "rótulo do último frame");
+      await p.locator("[data-testid=edit]").first().click();
+      await p.waitForURL("**/image/editor");
+      await p.waitForFunction(() => document.querySelector("[data-testid=editor-dims]")?.textContent?.startsWith("640 × 360"), null, { timeout: 15000 });
+    } },
   { route: "/video/crop", name: "1:1", files: ["sample.mp4"], setup: click("1:1"), count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 360 && v.height === 360, `${v.width}x${v.height}`); } },
   { route: "/video/watermark", name: "texto", files: ["sample.mp4"], count: 1, check: ([f]) => { const p = probe(f); assert(vstream(p).width === 640 && astream(p), "ok"); } },
   { route: "/video/watermark", name: "imagem", files: ["sample.mp4"], setup: steps(click("Imagem / logo"), async (p) => { await p.locator("[data-testid=file-input]").nth(1).setInputFiles(fx("image.png")); }), count: 1, check: ([f]) => assert(vstream(probe(f)).width === 640, "ok") },
@@ -88,6 +97,21 @@ const cases = [
     after: async (p) => assert(await p.isDisabled("[data-testid=run]"), "botão deveria estar desabilitado") },
   { route: "/image/compressor", name: "png→webp q75", files: ["image.png"], waitInfo: false, count: 1, check: ([f]) => assert(vstream(probe(f)).codec_name === "webp", "webp") },
   { route: "/image/resize", name: "50%", files: ["image.png"], waitInfo: false, setup: click("Porcentagem"), count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 400 && v.height === 300, `${v.width}x${v.height}`); } },
+  { route: "/image/editor", name: "girar, desfazer, recortar 1:1, ajustar, texto → JPG", files: ["image.png"], waitInfo: false, noRun: true, wait: "[data-testid=editor-canvas]",
+    setup: steps(
+      async (p) => { await p.waitForFunction(() => document.querySelector("[data-testid=editor-dims]")?.textContent?.startsWith("800 × 600")); },
+      async (p) => { await p.getByLabel("Girar 90° à direita").click(); assert((await p.textContent("[data-testid=editor-dims]")).startsWith("600 × 800"), "girou"); },
+      async (p) => { await p.getByRole("button", { name: "Desfazer" }).click(); assert((await p.textContent("[data-testid=editor-dims]")).startsWith("800 × 600"), "desfez"); },
+      async (p) => { await p.getByRole("button", { name: "Refazer" }).click(); assert((await p.textContent("[data-testid=editor-dims]")).startsWith("600 × 800"), "refez"); },
+      async (p) => { await p.getByRole("button", { name: "Recortar", exact: true }).click(); await p.waitForSelector("[data-testid=editor-crop]"); },
+      click("1:1"),
+      async (p) => { await p.getByRole("button", { name: "Aplicar recorte" }).click(); },
+      async (p) => { await p.fill("#ed-grayscale", "100"); await p.getByRole("button", { name: "Aplicar ajustes" }).click(); },
+      async (p) => { await p.fill("[data-testid=editor-text]", "Olá"); await p.waitForSelector("[data-testid=editor-textbox]"); await p.getByRole("button", { name: "Aplicar texto" }).click(); },
+      click("JPG"),
+    ),
+    exportBtn: "[data-testid=editor-save]", count: 1,
+    check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "mjpeg" && v.width === v.height && v.width >= 400, `${v.codec_name} ${v.width}x${v.height}`); } },
   { route: "/image/thumbnail", name: "exportar", files: [], waitInfo: false, noRun: true, exportBtn: "[data-testid=export]", count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 1280 && v.height === 720, "1280x720"); } },
   { route: "/media/analyzer", name: "análise", files: ["with_subs.mkv"], waitInfo: false, noRun: true, wait: "[data-testid=analysis]", after: async (p) => { const t = await p.textContent("main"); assert(t.includes("h264") && t.includes("Legenda") && t.includes("640 × 360"), "dados"); }, count: 0 },
   // Links (servidor de fixtures local)

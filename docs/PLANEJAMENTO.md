@@ -65,7 +65,7 @@ Legenda:
 | Criador de GIF por trecho | `/video/gif-maker` | Total | Mesmo motor, com seleção de trecho na timeline. | — |
 | Alterador de velocidade | `/video/speed` | Pesada | `setpts` mais uma cadeia `atempo` (mantém o tom). | Recodifica. |
 | Removedor de áudio | `/video/remove-audio` | Total | `-an` com copy do vídeo. | — |
-| Extrator de frames | `/video/extract-frames` | Total | Frame único, a cada N segundos ou N frames. O FFmpeg gera PNG; o JPG é codificado pelo Canvas. Saída em ZIP. | Até 300 frames por vez. |
+| Extrator de frames | `/video/extract-frames` | Total | Frame único, a cada N segundos ou N frames distribuídos num trecho (filtro `select`, que pega o frame exato em cada instante), ou todos os frames de um trecho. O FFmpeg gera PNG; JPG e WebP são codificados pelo Canvas. Galeria com rótulo de tempo, ZIP e botão para abrir o frame no editor de imagens. | Até 300 frames por vez. |
 | Cortador de enquadramento | `/video/crop` | Pesada | Caixa de recorte arrastável sobre o vídeo, presets de proporção, filtro `crop`. | Recodifica. |
 | Marca d'água | `/video/watermark` | Pesada | Texto renderizado em Canvas (PNG) ou imagem enviada, aplicado com `overlay`: posição, opacidade e escala. | Recodifica. |
 | Juntador de vídeos | `/video/merge` | Pesada | Usa o concat demuxer (copy) quando os parâmetros coincidem; senão normaliza (scale/pad/fps/áudio) e concatena. | A soma dos arquivos precisa caber na memória. |
@@ -97,6 +97,7 @@ Legenda:
 
 | Ferramenta | Rota | Classe | Implementação | Limitação |
 |---|---|---|---|---|
+| Editor de imagens | `/image/editor` | Total | Canvas: recortar (livre ou proporção fixa), girar, espelhar, redimensionar em etapas, ajustes (brilho, contraste, saturação, desfoque, P&B, sépia) com prévia ao vivo via filtro CSS e aplicação com `ctx.filter`, texto arrastável com contorno, desfazer/refazer (25 passos), colar com Ctrl+V e exportar PNG/JPG/WebP. Recebe frames do extrator pela memória da aba, sem upload. | — |
 | Conversor de imagens | `/image/converter` | Total | Canvas para PNG/JPG/WebP (e AVIF onde o navegador codifica); encoders próprios para BMP e ICO; FFmpeg para GIF/TIFF. Decodificação com fallback no FFmpeg. Em lote, com ZIP. | — |
 | Compressor de imagens | `/image/compressor` | Total | Qualidade e redução de dimensões, com comparação antes/depois (slider). | — |
 | Redimensionador de imagens | `/image/resize` | Total | Redução em etapas (alta qualidade), por pixels, % ou preset. | — |
@@ -158,7 +159,7 @@ Vercel (Functions)
 
 1. Fundação: configuração, tema claro/escuro, layout, catálogo central das ferramentas, home com categorias, populares e busca.
 2. Motor central (FFmpeg.wasm) e componentes compartilhados: upload, progresso, resultados, timeline, editor de corte, ZIP.
-3. As 34 ferramentas, cada uma com rota, metadados, Open Graph e JSON-LD.
+3. As 35 ferramentas, cada uma com rota, metadados, Open Graph e JSON-LD.
 4. Rotas de link com SSRF guard e rate limit; HLS.
 5. SEO: sitemap, robots, imagens OG dinâmicas (`/og`), páginas "Como funciona" e "Privacidade".
 6. Testes:
