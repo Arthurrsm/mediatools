@@ -31,7 +31,7 @@ execFileSync(process.platform === "win32" ? "cmd" : "ln", process.platform === "
 try {
 const edit = (rel, fn) => {
   const p = join(work, rel);
-  const before = readFileSync(p, "utf8");
+  const before = readFileSync(p, "utf8").replace(/\r\n/g, "\n"); // no Windows o Git pode trazer CRLF
   const after = fn(before);
   if (after === before) throw new Error(`Nada mudou em ${rel}: o código do MediaTools mudou e o script precisa ser revisto.`);
   writeFileSync(p, after);
