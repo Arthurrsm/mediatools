@@ -25,9 +25,11 @@ const tmp = mkdtempSync(join(tmpdir(), "mt-ffmpeg-"));
 try {
   const zip = join(tmp, "ffmpeg.zip");
   writeFileSync(zip, await get(FFMPEG));
-  if (process.platform === "win32") execFileSync("powershell", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${tmp}' -Force`], { stdio: "inherit" });
+  // O tar do Windows 10/11 (bsdtar) também extrai .zip
+  if (process.platform === "win32") execFileSync("tar", ["-xf", zip, "-C", tmp], { stdio: "inherit" });
   else execFileSync("unzip", ["-q", "-o", zip, "-d", tmp], { stdio: "inherit" });
   const dir = readdirSync(tmp).find((d) => d.startsWith("ffmpeg-"));
+  if (!dir) throw new Error("O zip do FFmpeg não tem a pasta esperada.");
   const src = join(tmp, dir, "bin");
   for (const f of readdirSync(src)) if (f === "ffmpeg.exe" || f === "ffprobe.exe" || f.endsWith(".dll")) copyFileSync(join(src, f), join(bin, f));
 } finally {
