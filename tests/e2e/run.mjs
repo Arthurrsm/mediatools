@@ -97,7 +97,7 @@ const cases = [
     after: async (p) => assert(await p.isDisabled("[data-testid=run]"), "botão deveria estar desabilitado") },
   { route: "/image/compressor", name: "png→webp q75", files: ["image.png"], waitInfo: false, count: 1, check: ([f]) => assert(vstream(probe(f)).codec_name === "webp", "webp") },
   { route: "/image/resize", name: "50%", files: ["image.png"], waitInfo: false, setup: click("Porcentagem"), count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 400 && v.height === 300, `${v.width}x${v.height}`); } },
-  { route: "/image/editor", name: "girar, desfazer, recortar 1:1, ajustar, texto → JPG", files: ["image.png"], waitInfo: false, noRun: true, wait: "[data-testid=editor-canvas]",
+  { route: "/image/editor", name: "girar, desfazer, recortar 1:1, forma com borda, ajustes, texto, camadas arrastáveis → JPG", files: ["image.png"], waitInfo: false, noRun: true, wait: "[data-testid=editor-canvas]",
     setup: steps(
       async (p) => { await p.waitForFunction(() => document.querySelector("[data-testid=editor-dims]")?.textContent?.startsWith("800 × 600")); },
       async (p) => { await p.getByLabel("Girar 90° à direita").click(); assert((await p.textContent("[data-testid=editor-dims]")).startsWith("600 × 800"), "girou"); },
@@ -105,13 +105,49 @@ const cases = [
       async (p) => { await p.getByRole("button", { name: "Refazer" }).click(); assert((await p.textContent("[data-testid=editor-dims]")).startsWith("600 × 800"), "refez"); },
       async (p) => { await p.getByRole("button", { name: "Recortar", exact: true }).click(); await p.waitForSelector("[data-testid=editor-crop]"); },
       click("1:1"),
-      async (p) => { await p.getByRole("button", { name: "Aplicar recorte" }).click(); },
-      async (p) => { await p.fill("#ed-grayscale", "100"); await p.getByRole("button", { name: "Aplicar ajustes" }).click(); },
-      async (p) => { await p.fill("[data-testid=editor-text]", "Olá"); await p.waitForSelector("[data-testid=editor-textbox]"); await p.getByRole("button", { name: "Aplicar texto" }).click(); },
+      async (p) => { await p.getByRole("button", { name: "Aplicar recorte" }).click(); assert((await p.textContent("[data-testid=editor-dims]")).startsWith("480 × 480"), "recortou"); },
+      // Fundo em preto e branco (selecionado pela lista de camadas)
+      async (p) => { await p.locator("[data-testid=layer-row]", { hasText: "Fundo" }).click(); await p.fill("#ed-grayscale", "100"); },
+      // Retângulo desenhado arrastando: só borda vermelha, sem preenchimento
+      async (p) => {
+        await p.getByRole("button", { name: "Retângulo", exact: true }).click();
+        const b = await p.locator("[data-testid=editor-canvas]").boundingBox();
+        await p.mouse.move(b.x + b.width * 0.25, b.y + b.height * 0.25);
+        await p.mouse.down(); await p.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.6, { steps: 6 }); await p.mouse.move(b.x + b.width * 0.75, b.y + b.height * 0.75, { steps: 6 }); await p.mouse.up();
+        await p.getByLabel("Preenchimento", { exact: true }).uncheck();
+        await p.fill("#pp-sw", "10"); await p.press("#pp-sw", "Enter");
+        await p.locator("#pp-stroke").evaluate((el) => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(el, "#ff0000"); el.dispatchEvent(new Event("input", { bubbles: true })); });
+        await p.waitForTimeout(200);
+        const px = await p.evaluate(() => { const c = document.querySelector("[data-testid=editor-canvas]"); const x = c.getContext("2d"); return [Array.from(x.getImageData(120, 240, 1, 1).data), Array.from(x.getImageData(240, 240, 1, 1).data)]; });
+        const [edge, mid] = px;
+        assert(edge[0] > 200 && edge[1] < 60 && edge[2] < 60, `borda vermelha: ${edge}`);
+        assert(Math.abs(mid[0] - mid[1]) < 12 && Math.abs(mid[1] - mid[2]) < 12, `centro transparente sobre fundo P&B: ${mid}`);
+      },
+      // Texto
+      async (p) => {
+        await p.getByRole("button", { name: "Texto", exact: true }).click();
+        const b = await p.locator("[data-testid=editor-canvas]").boundingBox();
+        await p.mouse.click(b.x + b.width / 2, b.y + b.height * 0.15);
+        await p.fill("[data-testid=editor-text]", "Olá");
+      },
+      // Arrastar a camada de texto (topo) para baixo do retângulo
+      async (p) => {
+        const names = async () => (await p.locator("[data-testid=layer-row] span.truncate").allTextContents());
+        let n = await names();
+        assert(n[0] === "Texto" && n[1] === "Retângulo" && n[2] === "Fundo", `ordem inicial ${n}`);
+        const r0 = await p.locator("[data-testid=layer-row]").nth(0).boundingBox(), r1 = await p.locator("[data-testid=layer-row]").nth(1).boundingBox();
+        await p.mouse.move(r0.x + r0.width * 0.45, r0.y + r0.height / 2); await p.mouse.down();
+        await p.mouse.move(r0.x + r0.width * 0.45, r1.y + r1.height * 0.9, { steps: 8 }); await p.mouse.up();
+        n = await names();
+        assert(n[0] === "Retângulo" && n[1] === "Texto" && n[2] === "Fundo", `ordem após arrastar ${n}`);
+        await p.getByRole("button", { name: "Desfazer" }).click();
+        n = await names();
+        assert(n[0] === "Texto", `desfazer reordenação ${n}`);
+      },
       click("JPG"),
     ),
     exportBtn: "[data-testid=editor-save]", count: 1,
-    check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "mjpeg" && v.width === v.height && v.width >= 400, `${v.codec_name} ${v.width}x${v.height}`); } },
+    check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "mjpeg" && v.width === 480 && v.height === 480, `${v.codec_name} ${v.width}x${v.height}`); } },
   { route: "/image/thumbnail", name: "exportar", files: [], waitInfo: false, noRun: true, exportBtn: "[data-testid=export]", count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 1280 && v.height === 720, "1280x720"); } },
   { route: "/media/analyzer", name: "análise", files: ["with_subs.mkv"], waitInfo: false, noRun: true, wait: "[data-testid=analysis]", after: async (p) => { const t = await p.textContent("main"); assert(t.includes("h264") && t.includes("Legenda") && t.includes("640 × 360"), "dados"); }, count: 0 },
   // Links (servidor de fixtures local)

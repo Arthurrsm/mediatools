@@ -6,7 +6,7 @@ export const metadata = toolMetadata("image-editor");
 
 export default function Page() {
   return (
-    <ToolPage id="image-editor">
+    <ToolPage id="image-editor" wide>
       <Tool />
     </ToolPage>
   );

@@ -7,7 +7,7 @@ import { RelatedTools } from "./RelatedTools";
 import { getSiteUrl, siteConfig } from "@/config/site";
 
 /** Moldura padrão de todas as páginas de ferramenta (título, descrição, limitações, relacionadas). */
-export function ToolPage({ id, children }: { id: string; children: ReactNode }) {
+export function ToolPage({ id, children, wide = false }: { id: string; children: ReactNode; wide?: boolean }) {
   const tool = getTool(id);
   const cat = getCategory(tool.category);
   const jsonLd = {
@@ -22,7 +22,7 @@ export function ToolPage({ id, children }: { id: string; children: ReactNode }) 
     isPartOf: { "@type": "WebSite", name: siteConfig.name },
   };
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8">
+    <div className={`mx-auto px-4 py-8 ${wide ? "max-w-[1500px]" : "max-w-5xl"}`}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <nav aria-label="Trilha" className="mb-4 flex items-center gap-1 text-xs text-muted">
         <Link href="/" className="hover:text-text">Início</Link>
