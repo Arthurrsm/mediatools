@@ -155,7 +155,7 @@ const cases = [
         const cv = p.locator("[data-testid=editor-canvas]");
         await cv.scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
         // a barra de opções do pincel/borracha muda a posição do canvas: mede de novo a cada ação
-        const at = async (x, y) => { const b = await cv.boundingBox(), k = b.width / 800; return [b.x + x * k, b.y + y * k]; };
+        const at = async (x, y) => { await cv.evaluate((el) => { const r = el.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: "center" }); }); const b = await cv.boundingBox(), k = b.width / 800; return [b.x + x * k, b.y + y * k]; };
         const drag = async (pts) => { await p.mouse.move(...(await at(...pts[0]))); await p.mouse.down(); for (const pt of pts.slice(1)) await p.mouse.move(...(await at(...pt)), { steps: 8 }); await p.mouse.up(); };
         const px = async (x, y) => { await p.waitForTimeout(150); return p.evaluate(([x, y]) => Array.from(document.querySelector("[data-testid=editor-canvas]").getContext("2d").getImageData(x, y, 1, 1).data), [x, y]); };
         const rows = () => p.locator("[data-testid=layer-row]").count();
@@ -191,6 +191,62 @@ const cases = [
     ),
     exportBtn: "[data-testid=editor-save]", count: 1,
     check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "png" && v.width === 800 && /a/.test(v.pix_fmt), `${v.codec_name} ${v.pix_fmt}`); } },
+  { route: "/image/editor", name: "grupos, sombra, mesclagem, seleção + Delete, varinha, balde, filtro, mesclar → PNG", files: ["image.png"], waitInfo: false, noRun: true, wait: "[data-testid=editor-canvas]",
+    setup: steps(
+      async (p) => { await p.waitForFunction(() => document.querySelector("[data-testid=editor-dims]")?.textContent?.startsWith("800 × 600")); },
+      async (p) => {
+        const cv = p.locator("[data-testid=editor-canvas]");
+        const at = async (x, y) => { await cv.evaluate((el) => { const r = el.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: "center" }); }); const b = await cv.boundingBox(), k = b.width / 800; return [b.x + x * k, b.y + y * k]; };
+        const drag = async (pts) => { await p.mouse.move(...(await at(...pts[0]))); await p.mouse.down(); for (const pt of pts.slice(1)) await p.mouse.move(...(await at(...pt)), { steps: 8 }); await p.mouse.up(); };
+        const px = async (x, y) => { await p.waitForTimeout(200); return p.evaluate(([x, y]) => Array.from(document.querySelector("[data-testid=editor-canvas]").getContext("2d").getImageData(x, y, 1, 1).data), [x, y]); };
+        const names = () => p.locator("[data-testid=layer-row]").allInnerTexts().then((a) => a.map((t) => t.split("\n")[0]));
+        const tool = (n) => p.getByRole("button", { name: n, exact: true }).click();
+        const color = (hex) => p.getByTestId("editor-color").evaluate((el, hex) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, hex); el.dispatchEvent(new Event("input", { bubbles: true })); }, hex);
+        const blur = () => p.evaluate(() => document.activeElement?.blur());
+        // Duas formas → grupo (Ctrl+G) → mover o grupo inteiro
+        await color("#ff0000");
+        await tool("Retângulo"); await drag([[100, 100], [250, 200]]);
+        await tool("Elipse"); await drag([[300, 100], [450, 200]]);
+        await tool("Selecionar e mover");
+        await p.keyboard.press("Control+a"); await p.keyboard.press("Control+g");
+        let n = await names(); assert(n.length === 4 && n[0] === "Grupo", `grupo ${n}`);
+        await drag([[175, 150], [175, 350]]);
+        let c = await px(120, 320); assert(c[0] > 240 && c[1] < 20, `grupo movido ${c}`);
+        // Sombra projetada e modo de mesclagem no grupo
+        await p.getByTestId("editor-fx").locator("summary").click();
+        await p.getByTestId("editor-fx").getByText("Sombra projetada").click();
+        await p.locator("#pp-blend").selectOption("multiply");
+        await blur();
+        c = await px(200, 330); assert(c[0] < 20 && c[1] < 20, `multiplicação sobre o verde ${c}`);
+        // Desagrupar e desfazer
+        await p.keyboard.press("Control+Shift+g"); assert((await names()).length === 3, "desagrupou");
+        await p.keyboard.press("Control+z"); assert((await names()).length === 4, "desfez");
+        // Seleção retangular no fundo + Delete = máscara
+        await p.locator("[data-testid=layer-row]").filter({ hasText: /^FundoImagem$/ }).click();
+        await tool("Letreiro retangular"); await drag([[600, 450], [750, 550]]);
+        await p.waitForSelector("[data-testid=editor-ants]", { state: "visible" });
+        await p.keyboard.press("Delete");
+        assert((await px(680, 500))[3] === 0, "Delete apagou a seleção");
+        await p.keyboard.press("Control+d");
+        // Varinha + camada via cópia
+        await tool("Varinha mágica"); await p.mouse.click(...(await at(50, 400)));
+        await p.waitForSelector("[data-testid=editor-ants]", { state: "visible" });
+        await p.keyboard.press("Control+j"); assert((await names()).includes("Fundo (cópia)"), "camada via cópia");
+        // Balde de tinta
+        await color("#00ff00"); await tool("Balde de tinta"); await p.mouse.click(...(await at(680, 500)));
+        c = await px(680, 500); assert(c[1] > 240 && c[0] < 20 && c[3] === 255, `balde ${c}`);
+        // Filtro (Desfoque gaussiano) no fundo
+        await p.locator("[data-testid=layer-row]").filter({ hasText: /^FundomáscaraImagem$/ }).click();
+        await p.getByTestId("editor-menubar").getByRole("menuitem", { name: "Filtro", exact: true }).click();
+        await p.getByRole("menuitem", { name: /Desfoque gaussiano/ }).click();
+        await p.getByRole("button", { name: "Aplicar filtro" }).click();
+        c = await px(533, 300); assert(c[0] > 40 && c[0] < 220, `desfoque na borda ${c}`);
+        // Mesclar visíveis
+        await p.keyboard.press("Control+Shift+e"); assert((await names()).length === 1, "mesclou");
+      },
+    ),
+    exportBtn: "[data-testid=editor-save]", count: 1,
+    check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "png" && v.width === 800, `${v.codec_name}`); } },
   { route: "/image/thumbnail", name: "exportar", files: [], waitInfo: false, noRun: true, exportBtn: "[data-testid=export]", count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 1280 && v.height === 720, "1280x720"); } },
   { route: "/media/analyzer", name: "análise", files: ["with_subs.mkv"], waitInfo: false, noRun: true, wait: "[data-testid=analysis]", after: async (p) => { const t = await p.textContent("main"); assert(t.includes("h264") && t.includes("Legenda") && t.includes("640 × 360"), "dados"); }, count: 0 },
   // Links (servidor de fixtures local)

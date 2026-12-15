@@ -1,11 +1,10 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPE, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE, type ReactNode } from "react";
 import {
-  AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
-  ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, Circle, ClipboardPaste, Copy, CornerDownRight, Crop, Download, Eraser, Eye, EyeOff,
-  FilePlus2, FlipHorizontal2, FlipVertical2, FolderOpen, GripVertical, Hand, ImagePlus, Lock, LockOpen, Maximize, Minus, MousePointer2,
-  MoveUpRight, Paintbrush, Pipette, Redo2, RotateCcw, RotateCw, Ruler, Save, Scissors, Square, Star, Trash2, Triangle, Type, Undo2, Wand2,
-  ZoomIn, ZoomOut,
+  ArrowDownToLine, ArrowLeftRight, ArrowUpToLine, Blend as BlendIcon, ChevronDown, ChevronRight, ChevronUp, Circle, ClipboardPaste, Copy, CornerDownRight,
+  Crop, Download, Droplet, Eraser, Eye, EyeOff, FilePlus2, FlipHorizontal2, FlipVertical2, Folder, FolderOpen, Grid3x3, GripVertical, Group, Hand,
+  ImagePlus, Lasso, Layers, Lock, LockOpen, Maximize, Minus, MousePointer2, MoveUpRight, PaintBucket, Paintbrush, Pipette, Redo2, RotateCcw,
+  RotateCw, Ruler, Save, Scissors, Square, SquareDashed, Stamp, Star, Sun, Trash2, Triangle, Type, Undo2, Ungroup, Wand2, WandSparkles, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { FileDropzone } from "@/components/tool/FileDropzone";
 import { Section } from "@/components/ui/Card";
@@ -17,15 +16,26 @@ import { downloadBlob } from "@/lib/files";
 import { baseName, formatBytes } from "@/lib/format";
 import { toUserMessage } from "@/lib/errors";
 import {
-  ADJ, DEFAULT_ADJ, FONTS, KIND_LABEL, bakeImageMask, bounds, center, cloneMask, cropDoc, fitText, flipDoc, hitTest, invertMask, isLineKind,
-  maskFromAlpha, newBrush, newImage, newShape, newText, norm, paintMask, parseDoc, renderDoc, renderToCanvas, rotateDoc, rotatePt, scaleDoc,
-  serializeDoc, uid, type Doc, type ImageLayer, type Layer, type Pt, type ShapeKind, type TextLayer,
+  KIND_LABEL, ancestors, bakeImageMask, bounds, center, cloneMask, cropDoc, descendants, fitText, fixGroups, flipDoc, hasFx, hitTest, invertMask,
+  isLineKind, kidsOf, maskFromAlpha, maskSize, newBrush, newImage, newShape, newText, norm, paintMask, parseDoc, renderDoc, renderLayers,
+  renderToCanvas, rotateDoc, rotatePt, scaleDoc, serializeDoc, type Doc, type ImageLayer, type Layer, type Pt, type ShapeKind, type TextLayer,
 } from "@/lib/image/editor/model";
+import {
+  cloneLayers, flatten, flipGroup, groupLayers, insertAbove, mergeLayers, rasterize, removeLayers as opRemove, resizeGroup, rotateGroup,
+  siblingBelow, topmost, translate, translateEach, ungroup, withDescendants,
+} from "@/lib/image/editor/ops";
+import {
+  FILTERS, allSel, alphaToCanvas, canvas as newCanvas, combineSel, copyCanvas, dab, docToSrc, filterDefaults, floodRegion, invertSel, mixBySelection,
+  runFilter, selBounds, selInLayer, selOutline, setLayerSpace, shapeSel, type FilterDef, type RetouchMode, type SelMode,
+} from "@/lib/image/editor/pixels";
+import { AlignButtons, FilterPanel, MenuBar, MenuItem, Props, RULER, RulerBar, type AlignHow, type MenuEntry } from "./editor/parts";
 
 const HISTORY_MAX = 60;
-const RULER = 22; // espessura das réguas (px de tela)
 const PAD = 32; // margem em volta da imagem dentro da área de trabalho
-type Tool = "select" | "hand" | ShapeKind | "text" | "brush" | "eraser" | "picker";
+type Tool =
+  | "select" | "hand" | "marquee" | "marqueeEllipse" | "lasso" | "wand" | "crop"
+  | "brush" | "eraser" | "bucket" | "gradient" | "picker" | "clone" | "blurTool" | "dodgeTool"
+  | ShapeKind | "text";
 type OutFmt = "png" | "jpg" | "webp";
 type RatioKey = "free" | "1" | "16:9" | "9:16" | "4:3";
 const RATIOS: Record<RatioKey, number | null> = { free: null, "1": 1, "16:9": 16 / 9, "9:16": 9 / 16, "4:3": 4 / 3 };
@@ -36,21 +46,32 @@ const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const HANDLE_POS: Record<Handle, [number, number]> = { nw: [0, 0], n: [0.5, 0], ne: [1, 0], e: [1, 0.5], se: [1, 1], s: [0.5, 1], sw: [0, 1], w: [0, 0.5] };
 const CLIP_MARK = "mediatools-camadas:";
 
-const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [
+const TOOLS: { id: Tool; label: string; key?: string; icon: ReactNode; sep?: boolean }[] = [
   { id: "select", label: "Selecionar e mover", key: "V", icon: <MousePointer2 size={18} /> },
   { id: "hand", label: "Mão (mover a visualização)", key: "H", icon: <Hand size={18} /> },
-  { id: "brush", label: "Pincel", key: "B", icon: <Paintbrush size={18} /> },
+  { id: "marquee", label: "Letreiro retangular", key: "M", icon: <SquareDashed size={18} />, sep: true },
+  { id: "marqueeEllipse", label: "Letreiro elíptico", icon: <Circle size={18} strokeDasharray="3 3" /> },
+  { id: "lasso", label: "Laço", key: "L", icon: <Lasso size={18} /> },
+  { id: "wand", label: "Varinha mágica", key: "W", icon: <WandSparkles size={18} /> },
+  { id: "crop", label: "Corte demarcado", key: "C", icon: <Crop size={18} /> },
+  { id: "brush", label: "Pincel", key: "B", icon: <Paintbrush size={18} />, sep: true },
   { id: "eraser", label: "Borracha (máscara da camada)", key: "E", icon: <Eraser size={18} /> },
+  { id: "bucket", label: "Balde de tinta", key: "K", icon: <PaintBucket size={18} /> },
+  { id: "gradient", label: "Degradê", key: "G", icon: <BlendIcon size={18} /> },
   { id: "picker", label: "Conta-gotas", key: "I", icon: <Pipette size={18} /> },
-  { id: "rect", label: "Retângulo", key: "R", icon: <Square size={18} /> },
-  { id: "ellipse", label: "Elipse", key: "O", icon: <Circle size={18} /> },
+  { id: "clone", label: "Carimbo", key: "S", icon: <Stamp size={18} />, sep: true },
+  { id: "blurTool", label: "Desfoque, nitidez e borrar", icon: <Droplet size={18} /> },
+  { id: "dodgeTool", label: "Subexposição, superexposição e esponja", key: "O", icon: <Sun size={18} /> },
+  { id: "rect", label: "Retângulo", key: "R", icon: <Square size={18} />, sep: true },
+  { id: "ellipse", label: "Elipse", icon: <Circle size={18} /> },
   { id: "triangle", label: "Triângulo", key: "Y", icon: <Triangle size={18} /> },
-  { id: "star", label: "Estrela", key: "S", icon: <Star size={18} /> },
-  { id: "line", label: "Linha", key: "L", icon: <Minus size={18} className="-rotate-45" /> },
+  { id: "star", label: "Estrela", icon: <Star size={18} /> },
+  { id: "line", label: "Linha", key: "U", icon: <Minus size={18} className="-rotate-45" /> },
   { id: "arrow", label: "Seta", key: "A", icon: <MoveUpRight size={18} /> },
-  { id: "text", label: "Texto", key: "T", icon: <Type size={18} /> },
+  { id: "text", label: "Texto", key: "T", icon: <Type size={18} />, sep: true },
 ];
 const SHAPES: Tool[] = ["rect", "ellipse", "triangle", "star", "line", "arrow"];
+const RETOUCH: Tool[] = ["clone", "blurTool", "dodgeTool"];
 
 // Tamanhos de tela prontos (mesmos do ArtCraft, mais alguns comuns)
 const PRESETS = [
@@ -86,10 +107,19 @@ const unionBounds = (ls: Layer[]) => {
   const bs = ls.map(bounds);
   return { x1: Math.min(...bs.map((b) => b.x1)), y1: Math.min(...bs.map((b) => b.y1)), x2: Math.max(...bs.map((b) => b.x2)), y2: Math.max(...bs.map((b) => b.y2)) };
 };
+/** Recorta uma tela do tamanho do documento na área com pixels. */
+function trimCanvas(c: HTMLCanvasElement) {
+  const b = selBounds(c);
+  if (!b) return null;
+  const o = newCanvas(b.w, b.h);
+  o.getContext("2d")!.drawImage(c, -b.x, -b.y);
+  return { canvas: o, ...b };
+}
 
 /**
- * Editor de imagens em camadas: formas, pincel, borracha com máscara de camada, conta-gotas, textos, imagens,
- * remoção de fundo local, máscaras de recorte, réguas/guias, seleção múltipla, ajustes, projeto e exportação.
+ * Editor de imagens em camadas inspirado no Photoshop CS6 e no ArtCraft: grupos, estilos de camada, modos de mesclagem,
+ * seleções (letreiro, laço, varinha), pincel, borracha com máscara, balde, degradê, retoque (carimbo, desfoque,
+ * subexposição), filtros, remoção de fundo local, réguas/guias/grade, projetos e exportação.
  */
 export default function ImageEditor() {
   const [doc, setDocState] = useState<Doc | null>(null);
@@ -103,6 +133,7 @@ export default function ImageEditor() {
   const [zoomSel, setZoomSel] = useState<number | null>(null); // null = ajustar à tela
   const [fit, setFit] = useState(1);
   const [rulers, setRulers] = useState(true);
+  const [grid, setGrid] = useState({ on: false, size: 50, snap: false });
   const [guides, setGuides] = useState<Guides>({ v: [], h: [] });
   const [cursor, setCursor] = useState<Pt | null>(null);
   const [crop, setCrop] = useState<Rect | null>(null);
@@ -118,39 +149,67 @@ export default function ImageEditor() {
   const [rh, setRh] = useState(0);
   const [lockRatio, setLockRatio] = useState(true);
   const [renaming, setRenaming] = useState<string | null>(null);
-  // Pincel, borracha e cor atual (também usada nas formas novas)
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [autoSel, setAutoSel] = useState<"group" | "layer">("group");
+  // Cores (principal e secundária), pincel, borracha
   const [color, setColor] = useState("#3b82f6");
+  const [color2, setColor2] = useState("#ffffff");
   const [brushSize, setBrushSize] = useState(12);
   const [brushOpacity, setBrushOpacity] = useState(100);
   const [eraserSize, setEraserSize] = useState(40);
   const [eraserMode, setEraserMode] = useState<"erase" | "restore">("erase");
   const [eraserSoft, setEraserSoft] = useState(false);
+  // Seleção de pixels
+  const [selMask, setSelMask] = useState<HTMLCanvasElement | null>(null);
+  const [selMode, setSelMode] = useState<SelMode>("new");
+  const [feather, setFeather] = useState(0);
+  const [tolerance, setTolerance] = useState(32);
+  const [contiguous, setContiguous] = useState(true);
+  const [sampleAll, setSampleAll] = useState(true);
+  // Degradê e retoque
+  const [gradType, setGradType] = useState<"linear" | "radial">("linear");
+  const [gradFade, setGradFade] = useState(false);
+  const [rtSize, setRtSize] = useState(40);
+  const [rtStrength, setRtStrength] = useState(50);
+  const [blurMode, setBlurMode] = useState<"blur" | "sharpen" | "smudge">("blur");
+  const [dodgeMode, setDodgeMode] = useState<"dodge" | "burn" | "saturate" | "desaturate">("dodge");
+  const [cloneSrc, setCloneSrc] = useState<Pt | null>(null);
+  // Arrastes em andamento (sobreposições)
   const [marquee, setMarquee] = useState<Rect | null>(null);
+  const [selShape, setSelShape] = useState<null | { kind: "rect" | "ellipse"; r: Rect } | { kind: "lasso"; pts: Pt[] }>(null);
+  const [gradLine, setGradLine] = useState<null | { a: Pt; b: Pt }>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [bgJob, setBgJob] = useState<null | { stage: string; pct: number | null }>(null);
   const [spaceDown, setSpaceDown] = useState(false);
+  const [filter, setFilter] = useState<null | { def: FilterDef; params: Record<string, number>; preview: boolean; layerId: string; base: Doc; original: Doc }>(null);
 
   const cvRef = useRef<HTMLCanvasElement>(null);
+  const antsRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null); // área com rolagem
   const paperRef = useRef<HTMLDivElement>(null); // a imagem (na escala do zoom)
   const fileRef = useRef<HTMLInputElement>(null);
   const addImgRef = useRef<HTMLInputElement>(null);
   const projRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const clipRef = useRef<Layer[]>([]);
+  const exportRef = useRef<HTMLDivElement>(null);
+  const clipRef = useRef<{ layers: Layer[]; tops: string[] }>({ layers: [], tops: [] });
   const workerRef = useRef<Worker | null>(null);
 
   const zoom = zoomSel ?? fit;
-  const layers = doc?.layers ?? [];
+  const layers = useMemo(() => doc?.layers ?? [], [doc]);
   const selLayers = layers.filter((l) => selIds.includes(l.id));
   const sel = selIds.length === 1 ? selIds[0] : null;
   const selected = sel ? layers.find((l) => l.id === sel) ?? null : null;
   const setSel = (id: string | null) => setSelIds(id ? [id] : []);
-  const setTool = (t: Tool) => { setToolState(t); setCrop(null); setMenu(null); };
+  const setTool = (t: Tool) => {
+    setMenu(null);
+    if (t === "crop") { setToolState("select"); startCrop(true); return; }
+    setToolState(t); setCrop(null);
+  };
   const say = (msg: string) => { setNotice(msg); window.setTimeout(() => setNotice((n) => (n === msg ? null : n)), 3500); };
 
   // ── Estado com histórico ──
-  const setDoc = (d: Doc) => { docRef.current = d; setDocState(d); };
+  const setDoc = (d: Doc) => { const f = { ...d, layers: fixGroups(d.layers) }; docRef.current = f; setDocState(f); };
   /** Grava uma alteração com desfazer. Alterações seguidas com a mesma chave (ex.: arrastar um controle) viram uma só. */
   const commit = (next: Doc, key?: string) => {
     const cur = docRef.current;
@@ -166,8 +225,8 @@ export default function ImageEditor() {
     setDoc(next); setHist((h) => h + 1);
   };
   const keepSel = (d: Doc) => setSelIds((ids) => ids.filter((id) => d.layers.some((l) => l.id === id)));
-  const undo = () => { const d = docRef.current; if (!d || !undoRef.current.length) return; redoRef.current.push(d); const n = undoRef.current.pop()!; setDoc(n); keepSel(n); lastKey.current = null; setCrop(null); setHist((h) => h + 1); };
-  const redo = () => { const d = docRef.current; if (!d || !redoRef.current.length) return; undoRef.current.push(d); const n = redoRef.current.pop()!; setDoc(n); keepSel(n); lastKey.current = null; setCrop(null); setHist((h) => h + 1); };
+  const undo = () => { cancelFilter(); const d = docRef.current; if (!d || !undoRef.current.length) return; redoRef.current.push(d); const n = undoRef.current.pop()!; setDoc(n); keepSel(n); lastKey.current = null; setCrop(null); setHist((h) => h + 1); };
+  const redo = () => { cancelFilter(); const d = docRef.current; if (!d || !redoRef.current.length) return; undoRef.current.push(d); const n = redoRef.current.pop()!; setDoc(n); keepSel(n); lastKey.current = null; setCrop(null); setHist((h) => h + 1); };
   const mutate = (fn: (l: Layer) => Layer, key?: string, id = sel) => {
     const d = docRef.current; if (!d || !id) return;
     commit({ ...d, layers: d.layers.map((l) => (l.id === id ? fn(l) : l)) }, key ? `${key}:${id}` : undefined);
@@ -176,15 +235,26 @@ export default function ImageEditor() {
     const d = docRef.current; if (!d || !ids.length) return;
     commit({ ...d, layers: d.layers.map((l) => (ids.includes(l.id) ? fn(l) : l)) }, key);
   };
-  const patch = (p: Partial<Layer>, key?: string) => mutate((l) => {
-    const n = { ...l, ...p } as Layer;
-    return n.kind === "text" && ("text" in p || "size" in p || "font" in p || "bold" in p || "italic" in p || "strokeW" in p || "strokeOn" in p) ? fitText(n) : n;
-  }, key);
+  const patch = (p: Partial<Layer>, key?: string) => {
+    const d = docRef.current, l = selected;
+    if (!d || !l) return;
+    if (l.kind === "group" && ("x" in p || "y" in p || "w" in p || "h" in p)) {
+      if ("x" in p || "y" in p) commit({ ...d, layers: translate(d.layers, [l.id], (p.x ?? l.x) - l.x, (p.y ?? l.y) - l.y) }, key ? `${key}:${l.id}` : undefined);
+      else commit({ ...d, layers: resizeGroup(d.layers, l, descendants(d.layers, l.id), { x: l.x, y: l.y, w: p.w ?? l.w, h: p.h ?? l.h }) }, key ? `${key}:${l.id}` : undefined);
+      return;
+    }
+    mutate((x) => {
+      const n = { ...x, ...p } as Layer;
+      return n.kind === "text" && ("text" in p || "size" in p || "font" in p || "bold" in p || "italic" in p || "strokeW" in p || "strokeOn" in p) ? fitText(n) : n;
+    }, key);
+  };
+  /** Camada "folha" para ferramentas de pixel: a selecionada (se não for grupo). */
+  const leaf = selected && selected.kind !== "group" ? selected : null;
 
   // ── Abrir ──
   const startDoc = (d: Doc, fileName: string) => {
     undoRef.current = []; redoRef.current = []; lastKey.current = null;
-    setDoc(d); setSelIds([]); setToolState("select"); setCrop(null); setZoomSel(null); setGuides({ v: [], h: [] });
+    setDoc(d); setSelIds([]); setToolState("select"); setCrop(null); setZoomSel(null); setGuides({ v: [], h: [] }); setSelMask(null); setFilter(null);
     setName(`${baseName(fileName)}-editada`); setHist((h) => h + 1);
   };
   const open = async (blob: Blob, fileName: string) => {
@@ -280,25 +350,37 @@ export default function ImageEditor() {
     renderDoc(c.getContext("2d")!, doc);
   }, [doc]);
   useEffect(() => { if (doc) { setRw(doc.w); setRh(doc.h); } }, [doc?.w, doc?.h]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Contorno da seleção ("formigas")
+  useEffect(() => {
+    const c = antsRef.current;
+    if (!c) return;
+    if (!selMask) { c.width = 1; c.height = 1; c.getContext("2d")!.clearRect(0, 0, 1, 1); return; }
+    const s = Math.min(zoom, 1.5);
+    const o = selOutline(selMask, s);
+    c.width = o.width; c.height = o.height;
+    c.getContext("2d")!.drawImage(o, 0, 0);
+  }, [selMask, zoom]);
 
   const toDoc = (e: { clientX: number; clientY: number }): Pt => {
     const r = paperRef.current!.getBoundingClientRect();
     return { x: (e.clientX - r.left) / zoom, y: (e.clientY - r.top) / zoom };
   };
 
-  // ── Encaixe nas guias, bordas e centro ──
+  // ── Encaixe nas guias, bordas, centro e grade ──
   const snap = (ls: Layer[], dx: number, dy: number) => {
     const d = docRef.current!;
     const thr = 6 / zoom;
     const b = unionBounds(ls.map((l) => ({ ...l, x: l.x + dx, y: l.y + dy })));
+    const gridT = (vals: number[]) => (grid.snap ? vals.map((v) => Math.round(v / grid.size) * grid.size) : []);
     const best = (vals: number[], targets: number[]) => {
       let m: number | null = null;
       for (const v of vals) for (const t of targets) if (Math.abs(t - v) < thr && (m === null || Math.abs(t - v) < Math.abs(m))) m = t - v;
       return m ?? 0;
     };
+    const xs = [b.x1, (b.x1 + b.x2) / 2, b.x2], ys = [b.y1, (b.y1 + b.y2) / 2, b.y2];
     return {
-      dx: dx + best([b.x1, (b.x1 + b.x2) / 2, b.x2], [0, d.w / 2, d.w, ...guides.v]),
-      dy: dy + best([b.y1, (b.y1 + b.y2) / 2, b.y2], [0, d.h / 2, d.h, ...guides.h]),
+      dx: dx + best(xs, [0, d.w / 2, d.w, ...guides.v, ...gridT(xs)]),
+      dy: dy + best(ys, [0, d.h / 2, d.h, ...guides.h, ...gridT(ys)]),
     };
   };
 
@@ -334,25 +416,229 @@ export default function ImageEditor() {
     } finally { setBgJob(null); }
   };
 
+  // ── Seleção de pixels ──
+  const modeFrom = (e: { shiftKey: boolean; altKey: boolean }): SelMode => (e.shiftKey && e.altKey ? "inter" : e.shiftKey ? "add" : e.altKey ? "sub" : selMode);
+  const applySel = (shape: HTMLCanvasElement | null, mode: SelMode, feath = feather) => {
+    const d = docRef.current; if (!d) return;
+    if (!shape) { if (mode === "new") setSelMask(null); return; }
+    const next = combineSel(selMask, shape, mode, feath);
+    setSelMask(next && selBounds(next) ? next : null);
+  };
+  const selectAll = () => { const d = docRef.current; if (d) setSelMask(allSel(d.w, d.h)); };
+  const deselect = () => setSelMask(null);
+  const invertSelection = () => { const d = docRef.current; if (d) setSelMask(invertSel(selMask, d.w, d.h)); };
+  /** Seleciona os pixels da camada (como Ctrl+clique na miniatura do Photoshop). */
+  const selectLayerPixels = (id = sel) => {
+    const d = docRef.current; if (!d || !id) return;
+    const set = withDescendants(d.layers, [id]);
+    const sub = d.layers.filter((l) => set.has(l.id)).map((l) => (l.id === id ? { ...l, parent: null, opacity: 100 } : l));
+    const c = renderLayers(d, sub);
+    setSelMask(selBounds(c) ? c : null);
+  };
+  /** Composição usada para amostrar cores (varinha, balde). */
+  const sampleCanvas = () => {
+    const d = docRef.current!;
+    if (sampleAll || !leaf) return renderToCanvas(d);
+    return renderLayers(d, [{ ...leaf, parent: null }]);
+  };
+  const needLeaf = (what: string) => { say(`Selecione uma camada (não um grupo) para ${what}.`); };
+  /** Apaga a área selecionada na camada (pela máscara da camada, sem destruir o original). */
+  const eraseSelection = () => {
+    const d = docRef.current; if (!d || !selMask) return;
+    if (!leaf) return needLeaf("apagar a seleção");
+    const m = cloneMask(leaf), x = m.getContext("2d")!;
+    setLayerSpace(x, leaf, m.width, m.height);
+    x.globalCompositeOperation = "destination-out"; x.drawImage(selMask, 0, 0);
+    commit({ ...d, layers: d.layers.map((l) => (l.id === leaf.id ? { ...l, mask: m } : l)) });
+  };
+  const maskFromSelection = () => {
+    const d = docRef.current; if (!d || !selMask) return;
+    if (!leaf) return needLeaf("criar a máscara");
+    const sz = leaf.mask ? { w: leaf.mask.width, h: leaf.mask.height } : maskSize(leaf);
+    const m = selInLayer(selMask, leaf, sz.w, sz.h);
+    commit({ ...d, layers: d.layers.map((l) => (l.id === leaf.id ? { ...l, mask: m } : l)) });
+    say("A máscara da camada agora mostra só a área selecionada.");
+  };
+  /** Camada via cópia (Ctrl+J) ou via recorte (Ctrl+Shift+J). */
+  const layerViaCopy = (cut: boolean) => {
+    const d = docRef.current; if (!d || !selMask) return;
+    if (!leaf) return needLeaf("copiar a seleção");
+    const c = renderLayers(d, [{ ...leaf, parent: null, opacity: 100, blend: "source-over", fx: null, clip: false }]);
+    const x = c.getContext("2d")!; x.globalCompositeOperation = "destination-in"; x.drawImage(selMask, 0, 0);
+    const t = trimCanvas(c);
+    if (!t) { say("A seleção não tem pixels desta camada."); return; }
+    const img = { ...newImage(t.canvas, `${leaf.name} (${cut ? "recorte" : "cópia"})`, t.x, t.y, t.w, t.h), parent: leaf.parent ?? null };
+    let ls = insertAbove(d.layers, [leaf.id], [img]);
+    if (cut) {
+      const m = cloneMask(leaf), mx = m.getContext("2d")!;
+      setLayerSpace(mx, leaf, m.width, m.height); mx.globalCompositeOperation = "destination-out"; mx.drawImage(selMask, 0, 0);
+      ls = ls.map((l) => (l.id === leaf.id ? { ...l, mask: m } : l));
+    }
+    commit({ ...d, layers: ls }); setSel(img.id); setSelMask(null);
+  };
+  /** Nova camada de imagem a partir de uma tela do tamanho do documento, acima da selecionada. */
+  const addPixelLayer = (c: HTMLCanvasElement, layerName: string) => {
+    const d = docRef.current!;
+    const t = trimCanvas(c);
+    if (!t) { say("Nada para preencher aqui."); return; }
+    const img = { ...newImage(t.canvas, layerName, t.x, t.y, t.w, t.h), parent: selected?.kind === "group" ? selected.id : selected?.parent ?? null };
+    const ls = selected ? insertAbove(d.layers, [selected.id], [img]) : [...d.layers, img];
+    commit({ ...d, layers: ls }); setSel(img.id);
+  };
+  const fillSelection = (useColor = color) => {
+    const d = docRef.current; if (!d) return;
+    const c = newCanvas(d.w, d.h), x = c.getContext("2d")!;
+    x.fillStyle = useColor; x.fillRect(0, 0, d.w, d.h);
+    if (selMask) { x.globalCompositeOperation = "destination-in"; x.drawImage(selMask, 0, 0); }
+    addPixelLayer(c, "Preenchimento");
+  };
+  const strokeSelection = (width: number) => {
+    const d = docRef.current; if (!d || !selMask) return;
+    const c = newCanvas(d.w, d.h), x = c.getContext("2d")!;
+    const tinted = newCanvas(d.w, d.h), tx = tinted.getContext("2d")!;
+    tx.drawImage(selMask, 0, 0); tx.globalCompositeOperation = "source-in"; tx.fillStyle = color; tx.fillRect(0, 0, d.w, d.h);
+    // contorno pelo lado de fora: soma de discos pequenos até a largura pedida
+    let done = 0, step = 1, cur = tinted;
+    while (done < width) {
+      const s = Math.min(step, width - done), n = newCanvas(d.w, d.h), nx = n.getContext("2d")!;
+      nx.drawImage(cur, 0, 0);
+      for (let i = 0; i < 16; i++) { const a = (i * Math.PI) / 8; nx.drawImage(cur, Math.cos(a) * s, Math.sin(a) * s); }
+      cur = n; done += s; step = Math.min(step * 2, 32);
+    }
+    x.drawImage(cur, 0, 0);
+    x.globalCompositeOperation = "destination-out"; x.drawImage(selMask, 0, 0);
+    addPixelLayer(c, "Traçado");
+  };
+  const cropToSelection = () => {
+    const d = docRef.current; if (!d || !selMask) return;
+    const b = selBounds(selMask); if (!b) return;
+    commit(cropDoc(d, b.x, b.y, b.w, b.h)); setSelMask(null);
+  };
+
+  // ── Filtros ──
+  const filterTarget = (): { d: Doc; l: ImageLayer } | null => {
+    const d = docRef.current; if (!d) return null;
+    if (!selected) { say("Selecione uma camada para aplicar o filtro."); return null; }
+    let base = d;
+    if (selected.kind !== "image") { const r = rasterize(d, selected.id); if (!r) return null; base = r; }
+    const l = base.layers.find((x) => x.id === selected.id);
+    return l && l.kind === "image" ? { d: base, l } : null;
+  };
+  const filtered = (l: ImageLayer, def: FilterDef, params: Record<string, number>) => {
+    const out = runFilter(l.src, def.id, params);
+    return selMask ? mixBySelection(l.src, out, selInLayer(selMask, l, l.src.width, l.src.height)) : out;
+  };
+  const openFilter = (id: string) => {
+    const def = FILTERS.find((f) => f.id === id)!;
+    const t = filterTarget(); if (!t) return;
+    if (!def.params.length) { // sem ajustes: aplica direto
+      commit({ ...t.d, layers: t.d.layers.map((x) => (x.id === t.l.id ? { ...t.l, src: filtered(t.l, def, {}) } : x)) });
+      say(`${def.label} aplicado.`);
+      return;
+    }
+    setFilter({ def, params: filterDefaults(def), preview: true, layerId: t.l.id, base: t.d, original: docRef.current! });
+  };
+  const filterResult = (f: NonNullable<typeof filter>) => {
+    const l = f.base.layers.find((x) => x.id === f.layerId) as ImageLayer;
+    return { ...f.base, layers: f.base.layers.map((x) => (x.id === l.id ? { ...l, src: filtered(l, f.def, f.params) } : x)) };
+  };
+  useEffect(() => {
+    if (!filter) return;
+    const t = setTimeout(() => setDoc(filter.preview ? filterResult(filter) : filter.original), 120);
+    return () => clearTimeout(t);
+  }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
+  const applyFilter = () => {
+    if (!filter) return;
+    const res = filterResult(filter);
+    docRef.current = filter.original; // o desfazer volta ao estado antes do filtro
+    setFilter(null);
+    commit(res);
+    say(`${filter.def.label} aplicado.`);
+  };
+  function cancelFilter() {
+    setFilter((f) => { if (f) setDoc(f.original); return null; });
+  }
+
   // ── Interação na imagem ──
   type Drag =
-    | { kind: "move"; start: Pt; l0s: Layer[]; before: Doc; moved: boolean }
-    | { kind: "resize" | "rotate"; start: Pt; l0: Layer; before: Doc; handle?: Handle; moved: boolean }
+    | { kind: "move"; start: Pt; ids: string[]; l0s: Layer[]; before: Doc; moved: boolean }
+    | { kind: "resize" | "rotate"; start: Pt; l0: Layer; kids0: Layer[]; before: Doc; handle?: Handle; a0?: number; moved: boolean }
     | { kind: "draw"; start: Pt; l0: Layer; before: Doc; moved: boolean }
     | { kind: "brush"; pts: number[]; id: string; before: Doc; moved: boolean }
     | { kind: "erase"; last: Pt; id: string; mask: HTMLCanvasElement; before: Doc; moved: boolean }
     | { kind: "marquee"; start: Pt; base: string[]; moved: boolean }
+    | { kind: "selRect"; start: Pt; mode: SelMode; ellipse: boolean; moved: boolean }
+    | { kind: "lasso"; pts: Pt[]; mode: SelMode; moved: boolean }
+    | { kind: "gradient"; start: Pt; moved: boolean }
+    | { kind: "retouch"; id: string; last: Pt; src: HTMLCanvasElement; from: HTMLCanvasElement; ox: number; oy: number; before: Doc; moved: boolean }
     | { kind: "pan"; cx: number; cy: number; sl: number; st: number; moved: boolean };
   const drag = useRef<Drag | null>(null);
-  const pick = (p: Pt) => {
+  const pick = (p: Pt, secondary: boolean) => {
     const c = cvRef.current; if (!c) return;
     const x = clampInt(p.x, 0, c.width - 1), y = clampInt(p.y, 0, c.height - 1);
     const px = c.getContext("2d")!.getImageData(x, y, 1, 1).data;
     if (px[3] === 0) { say("Ponto transparente: nenhuma cor escolhida."); return; }
     const hex = toHex(px[0], px[1], px[2]);
-    setColor(hex);
-    say(`Cor escolhida: ${hex}`);
+    if (secondary) setColor2(hex); else setColor(hex);
+    say(`Cor ${secondary ? "secundária" : "escolhida"}: ${hex}`);
   };
+  /** Camada a selecionar a partir de um clique: o grupo mais externo, ou a própria camada. */
+  const pickTarget = (hit: Layer) => {
+    const d = docRef.current!;
+    if (autoSel === "layer") return hit;
+    const anc = ancestors(d.layers, hit); // do mais próximo ao mais externo
+    // se algo dentro de um desses grupos já está selecionado, o clique fica dentro dele
+    for (let i = 0; i < anc.length; i++) {
+      const g = anc[i];
+      if (selIds.some((id) => id !== g.id && descendants(d.layers, g.id).some((k) => k.id === id))) return i === 0 ? hit : anc[i - 1];
+    }
+    return anc.length ? anc[anc.length - 1] : hit;
+  };
+  const bucketFill = (p: Pt) => {
+    const d = docRef.current!;
+    const s = sampleCanvas();
+    const reg = floodRegion(s.getContext("2d")!.getImageData(0, 0, d.w, d.h), p.x, p.y, tolerance, contiguous);
+    const c = alphaToCanvas(reg, d.w, d.h), x = c.getContext("2d")!;
+    x.globalCompositeOperation = "source-in"; x.fillStyle = color; x.fillRect(0, 0, d.w, d.h);
+    if (selMask) { x.globalCompositeOperation = "destination-in"; x.drawImage(selMask, 0, 0); }
+    addPixelLayer(c, "Preenchimento");
+  };
+  const wandSelect = (p: Pt, mode: SelMode) => {
+    const d = docRef.current!;
+    const s = sampleCanvas();
+    const reg = floodRegion(s.getContext("2d")!.getImageData(0, 0, d.w, d.h), p.x, p.y, tolerance, contiguous);
+    applySel(alphaToCanvas(reg, d.w, d.h), mode, 0);
+  };
+  const makeGradient = (a: Pt, b: Pt) => {
+    const d = docRef.current!;
+    const c = newCanvas(d.w, d.h), x = c.getContext("2d")!;
+    const g = gradType === "radial" ? x.createRadialGradient(a.x, a.y, 0, a.x, a.y, Math.max(1, Math.hypot(b.x - a.x, b.y - a.y))) : x.createLinearGradient(a.x, a.y, b.x, b.y);
+    g.addColorStop(0, color);
+    g.addColorStop(1, gradFade ? `${color}00` : color2);
+    x.fillStyle = g; x.fillRect(0, 0, d.w, d.h);
+    if (selMask) { x.globalCompositeOperation = "destination-in"; x.drawImage(selMask, 0, 0); }
+    addPixelLayer(c, "Degradê");
+  };
+  const retouchMode = (): RetouchMode => (tool === "clone" ? "clone" : tool === "blurTool" ? blurMode : dodgeMode);
+  const retouchSegment = (a: Pt, b: Pt, first: boolean) => {
+    const g = drag.current; if (!g || g.kind !== "retouch") return;
+    const d = docRef.current!;
+    const l = d.layers.find((x) => x.id === g.id) as ImageLayer;
+    const A = docToSrc(l, a, g.src.width, g.src.height), B = docToSrc(l, b, g.src.width, g.src.height);
+    const r = Math.max(1, (rtSize / 2) * (g.src.width / Math.max(1, l.w)));
+    const steps = Math.max(1, Math.ceil(Math.hypot(B.x - A.x, B.y - A.y) / Math.max(1, r / 4)));
+    const mode = retouchMode();
+    let prev = A;
+    for (let i = first ? 0 : 1; i <= steps; i++) {
+      const c = { x: A.x + ((B.x - A.x) * i) / steps, y: A.y + ((B.y - A.y) * i) / steps };
+      dab(g.src, mode, c, r, rtStrength / 100, { from: g.from, ox: g.ox, oy: g.oy, prev });
+      prev = c;
+      if (first) break;
+    }
+    setDoc({ ...d, layers: d.layers.map((x) => (x.id === g.id ? { ...l, src: g.src } : x)) });
+  };
+  const childParent = () => (selected?.kind === "group" ? selected.id : selected?.parent ?? null);
+
   const onPaperDown = (e: RPE<HTMLDivElement>) => {
     const d = docRef.current;
     setMenu(null);
@@ -367,24 +653,46 @@ export default function ImageEditor() {
     if (e.button !== 0) return;
     const p = toDoc(e);
     const handle = (e.target as HTMLElement).dataset.h as Handle | "rot" | undefined;
-    if (tool === "picker") { pick(p); return; }
+    if (tool === "picker") { pick(p, e.altKey); return; }
+    if (tool === "bucket") { bucketFill(p); return; }
+    if (tool === "wand") { wandSelect(p, modeFrom(e)); return; }
     if (tool === "text") {
       const t = newText("Seu texto", 0, 0, Math.max(16, Math.round(Math.min(d.w, d.h) / 10)));
-      const placed = { ...t, x: p.x - t.w / 2, y: p.y - t.h / 2 };
+      const placed = { ...t, x: p.x - t.w / 2, y: p.y - t.h / 2, parent: childParent() };
       commit({ ...d, layers: [...d.layers, placed] }); setSel(placed.id); setToolState("select");
       setTimeout(() => { textRef.current?.focus(); textRef.current?.select(); }, 50);
       return;
     }
+    if (RETOUCH.includes(tool)) {
+      if (tool === "clone" && e.altKey) { setCloneSrc(p); say("Origem do carimbo definida. Agora pinte onde quer copiar."); return; }
+      const target = leaf ?? hitTest(d.layers, p, 0, true);
+      if (!target || target.kind !== "image") { say("O retoque funciona em camadas de imagem. Use “Rasterizar” nas formas e textos."); return; }
+      if (tool === "clone" && !cloneSrc) { say("Segure Alt e clique na imagem para escolher a origem do carimbo."); return; }
+      e.preventDefault(); el.setPointerCapture(e.pointerId);
+      const src = copyCanvas(target.src);
+      let ox = 0, oy = 0;
+      if (tool === "clone" && cloneSrc) {
+        const a = docToSrc(target, p, src.width, src.height), b = docToSrc(target, cloneSrc, src.width, src.height);
+        ox = b.x - a.x; oy = b.y - a.y;
+      }
+      setSel(target.id);
+      drag.current = { kind: "retouch", id: target.id, last: p, src, from: target.src, ox, oy, before: d, moved: true };
+      retouchSegment(p, p, true);
+      return;
+    }
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
+    if (tool === "marquee" || tool === "marqueeEllipse") { drag.current = { kind: "selRect", start: p, mode: modeFrom(e), ellipse: tool === "marqueeEllipse", moved: false }; return; }
+    if (tool === "lasso") { drag.current = { kind: "lasso", pts: [p], mode: modeFrom(e), moved: false }; setSelShape({ kind: "lasso", pts: [p] }); return; }
+    if (tool === "gradient") { drag.current = { kind: "gradient", start: p, moved: false }; setGradLine({ a: p, b: p }); return; }
     if (tool === "brush") {
-      const b = newBrush([p.x, p.y], color, brushSize, brushOpacity);
+      const b = { ...newBrush([p.x, p.y], color, brushSize, brushOpacity), parent: childParent() };
       setDoc({ ...d, layers: [...d.layers, b] });
       drag.current = { kind: "brush", pts: [p.x, p.y], id: b.id, before: d, moved: false };
       return;
     }
     if (tool === "eraser") {
-      const target = selected ?? hitTest(d.layers, p, 0, true);
+      const target = leaf ?? hitTest(d.layers, p, 0, true);
       if (!target) { say("Clique sobre uma camada (ou selecione uma) para apagar partes dela."); drag.current = null; return; }
       const mask = cloneMask(target);
       paintMask(mask, target, p, p, eraserSize, eraserMode, eraserSoft ? 0.4 : 1);
@@ -394,14 +702,18 @@ export default function ImageEditor() {
       return;
     }
     if (SHAPES.includes(tool)) {
-      const shape = newShape(tool as ShapeKind, p.x, p.y, 0, 0, isLineKind(tool as ShapeKind) ? { stroke: color } : { fill: color });
+      const shape = { ...newShape(tool as ShapeKind, p.x, p.y, 0, 0, isLineKind(tool as ShapeKind) ? { stroke: color } : { fill: color }), parent: childParent() };
       setDoc({ ...d, layers: [...d.layers, shape] }); setSel(shape.id);
       drag.current = { kind: "draw", start: p, l0: shape, before: d, moved: false };
       return;
     }
     // Selecionar e mover
     if (handle && selected) {
-      drag.current = { kind: handle === "rot" ? "rotate" : "resize", start: p, l0: selected, before: d, handle: handle !== "rot" ? handle : undefined, moved: false };
+      const c = center(selected);
+      drag.current = {
+        kind: handle === "rot" ? "rotate" : "resize", start: p, l0: selected, kids0: selected.kind === "group" ? descendants(d.layers, selected.id) : [], before: d,
+        handle: handle !== "rot" ? handle : undefined, a0: (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI, moved: false,
+      };
       return;
     }
     const hit = hitTest(d.layers, p, 4 / zoom);
@@ -411,12 +723,13 @@ export default function ImageEditor() {
       drag.current = { kind: "marquee", start: p, base: additive ? selIds : [], moved: false };
       return;
     }
+    const target = pickTarget(hit);
     let ids = selIds;
-    if (additive) { ids = selIds.includes(hit.id) ? selIds.filter((x) => x !== hit.id) : [...selIds, hit.id]; setSelIds(ids); }
-    else if (!selIds.includes(hit.id)) { ids = [hit.id]; setSelIds(ids); }
-    const movable = d.layers.filter((l) => ids.includes(l.id) && !l.locked);
+    if (additive) { ids = selIds.includes(target.id) ? selIds.filter((x) => x !== target.id) : [...selIds, target.id]; setSelIds(ids); }
+    else if (!selIds.includes(target.id)) { ids = [target.id]; setSelIds(ids); }
+    const movable = topmost(d.layers, ids).map((id) => d.layers.find((l) => l.id === id)!).filter((l) => l && !l.locked && !ancestors(d.layers, l).some((g) => g.locked));
     if (!movable.length) { drag.current = null; return; }
-    drag.current = { kind: "move", start: p, l0s: movable, before: d, moved: false };
+    drag.current = { kind: "move", start: p, ids: movable.map((l) => l.id), l0s: movable, before: d, moved: false };
   };
   const onPaperMove = (e: RPE<HTMLDivElement>) => {
     const p = toDoc(e);
@@ -429,10 +742,24 @@ export default function ImageEditor() {
       st.scrollLeft = g.sl - (e.clientX - g.cx); st.scrollTop = g.st - (e.clientY - g.cy);
       return;
     }
+    if (g.kind === "selRect") {
+      let w = p.x - g.start.x, h = p.y - g.start.y;
+      if (e.shiftKey && g.mode === "new") { const m = Math.max(Math.abs(w), Math.abs(h)); w = Math.sign(w || 1) * m; h = Math.sign(h || 1) * m; }
+      setSelShape({ kind: g.ellipse ? "ellipse" : "rect", r: { x: Math.min(g.start.x, g.start.x + w), y: Math.min(g.start.y, g.start.y + h), w: Math.abs(w), h: Math.abs(h) } });
+      return;
+    }
+    if (g.kind === "lasso") { g.pts.push(p); setSelShape({ kind: "lasso", pts: [...g.pts] }); return; }
+    if (g.kind === "gradient") {
+      let b = p;
+      if (e.shiftKey) { const a = Math.round(Math.atan2(p.y - g.start.y, p.x - g.start.x) / (Math.PI / 4)) * (Math.PI / 4), len = Math.hypot(p.x - g.start.x, p.y - g.start.y); b = { x: g.start.x + Math.cos(a) * len, y: g.start.y + Math.sin(a) * len }; }
+      setGradLine({ a: g.start, b });
+      return;
+    }
+    if (g.kind === "retouch") { retouchSegment(g.last, p, false); g.last = p; return; }
     if (g.kind === "marquee") {
       const r = { x: Math.min(g.start.x, p.x), y: Math.min(g.start.y, p.y), w: Math.abs(p.x - g.start.x), h: Math.abs(p.y - g.start.y) };
       setMarquee(r);
-      const inside = d.layers.filter((l) => {
+      const inside = kidsOf(d.layers, null).filter((l) => {
         if (!l.visible || l.locked) return false;
         const b = bounds(l);
         return b.x1 < r.x + r.w && b.x2 > r.x && b.y1 < r.y + r.h && b.y2 > r.y;
@@ -444,8 +771,9 @@ export default function ImageEditor() {
       const lx = g.pts[g.pts.length - 2], ly = g.pts[g.pts.length - 1];
       if (Math.hypot(p.x - lx, p.y - ly) < Math.max(0.75, 1.5 / zoom)) return;
       g.pts.push(p.x, p.y);
+      const cur = d.layers.find((l) => l.id === g.id);
       const b = newBrush(g.pts, color, brushSize, brushOpacity);
-      setDoc({ ...d, layers: d.layers.map((l) => (l.id === g.id ? { ...b, id: g.id } : l)) });
+      setDoc({ ...d, layers: d.layers.map((l) => (l.id === g.id ? { ...b, id: g.id, parent: cur?.parent ?? null } : l)) });
       return;
     }
     if (g.kind === "erase") {
@@ -458,8 +786,7 @@ export default function ImageEditor() {
     if (g.kind === "move") {
       let dx = p.x - g.start.x, dy = p.y - g.start.y;
       if (!e.altKey) ({ dx, dy } = snap(g.l0s, dx, dy));
-      const by = new Map(g.l0s.map((l) => [l.id, l]));
-      setDoc({ ...d, layers: d.layers.map((l) => { const o = by.get(l.id); return o ? { ...o, x: o.x + dx, y: o.y + dy } : l; }) });
+      setDoc({ ...d, layers: translate(g.before.layers, g.ids, dx, dy) });
       return;
     }
     const l0 = g.l0;
@@ -477,15 +804,22 @@ export default function ImageEditor() {
         flipX: lineish ? w < 0 : false, flipY: lineish ? h < 0 : (l0.kind === "triangle" || l0.kind === "star") && h < 0 };
     } else if (g.kind === "rotate") {
       const c = center(l0);
-      let a = (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI + 90;
-      if (e.shiftKey) a = Math.round(a / 15) * 15;
-      n = { ...l0, rotation: norm(a) };
+      const a = (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
+      if (l0.kind === "group") {
+        let delta = a - (g.a0 ?? 0);
+        if (e.shiftKey) delta = Math.round(delta / 15) * 15;
+        setDoc({ ...d, layers: rotateGroup(g.before.layers, l0, g.kids0, delta) });
+        return;
+      }
+      let r = a + 90;
+      if (e.shiftKey) r = Math.round(r / 15) * 15;
+      n = { ...l0, rotation: norm(r) };
     } else {
       const h = g.handle!;
       const sx = h.includes("e") ? 1 : h.includes("w") ? -1 : 0, sy = h.includes("s") ? 1 : h.includes("n") ? -1 : 0;
       const ld = rotatePt({ x: p.x - g.start.x, y: p.y - g.start.y }, -l0.rotation);
       let w = Math.max(2, l0.w + sx * ld.x), hh = Math.max(2, l0.h + sy * ld.y);
-      const keep = l0.kind === "text" || (l0.kind === "image" ? !e.shiftKey && !!sx && !!sy : e.shiftKey);
+      const keep = l0.kind === "text" || (l0.kind === "image" || l0.kind === "group" ? !e.shiftKey && !!sx && !!sy : e.shiftKey);
       if (keep) {
         const k = sx && sy ? Math.max(w / l0.w, hh / l0.h) : sx ? w / l0.w : hh / l0.h;
         w = Math.max(2, l0.w * k); hh = Math.max(2, l0.h * k);
@@ -493,6 +827,7 @@ export default function ImageEditor() {
       const shift = rotatePt({ x: (sx * (w - l0.w)) / 2, y: (sy * (hh - l0.h)) / 2 }, l0.rotation);
       const c = center(l0);
       n = { ...l0, w, h: hh, x: c.x + shift.x - w / 2, y: c.y + shift.y - hh / 2 };
+      if (l0.kind === "group") { setDoc({ ...d, layers: resizeGroup(g.before.layers, l0, g.kids0, n) }); return; }
       if (n.kind === "text" && l0.kind === "text") {
         const t = fitText({ ...n, size: Math.max(4, Math.round(l0.size * (w / l0.w))) } as TextLayer, true);
         const cc = { x: c.x + shift.x, y: c.y + shift.y };
@@ -506,94 +841,184 @@ export default function ImageEditor() {
     drag.current = null;
     setMarquee(null);
     if (!g || !d || g.kind === "pan" || g.kind === "marquee") return;
+    if (g.kind === "selRect") {
+      const r = selShape && selShape.kind !== "lasso" ? selShape.r : null;
+      setSelShape(null);
+      if (!r || r.w < 2 || r.h < 2) { if (g.mode === "new") deselect(); return; }
+      applySel(shapeSel(d.w, d.h, (x) => (g.ellipse ? x.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2) : x.rect(r.x, r.y, r.w, r.h))), g.mode);
+      return;
+    }
+    if (g.kind === "lasso") {
+      setSelShape(null);
+      if (g.pts.length < 3) { if (g.mode === "new") deselect(); return; }
+      applySel(shapeSel(d.w, d.h, (x) => { x.moveTo(g.pts[0].x, g.pts[0].y); for (const q of g.pts.slice(1)) x.lineTo(q.x, q.y); x.closePath(); }), g.mode);
+      return;
+    }
+    if (g.kind === "gradient") {
+      const line = gradLine; setGradLine(null);
+      if (line && Math.hypot(line.b.x - line.a.x, line.b.y - line.a.y) > 2) makeGradient(line.a, line.b);
+      return;
+    }
     if (g.kind === "draw") {
       const l = d.layers.find((x) => x.id === g.l0.id)!;
       const tiny = l.w < 3 && l.h < 3;
       // Clique sem arrastar: cria a forma num tamanho padrão
       const s = Math.round(Math.min(d.w, d.h) / 4);
       const fixed = tiny ? (l.kind === "line" || l.kind === "arrow" ? { ...l, w: s, h: 0.01, flipY: false, flipX: false } : { ...l, x: l.x - s / 2, y: l.y - s / 2, w: s, h: s }) : l;
-      setDocState(g.before); docRef.current = g.before;
+      docRef.current = g.before;
       commit({ ...d, layers: d.layers.map((x) => (x.id === fixed.id ? fixed : x)) });
       setToolState("select");
       return;
     }
-    if (g.kind === "brush") { docRef.current = g.before; commit(d); return; }
+    if (g.kind === "brush") {
+      // Com seleção ativa, o traço fica só dentro dela (máscara da camada)
+      let out = d;
+      if (selMask) {
+        const b = d.layers.find((x) => x.id === g.id)!;
+        const sz = maskSize(b);
+        out = { ...d, layers: d.layers.map((x) => (x.id === g.id ? { ...x, mask: selInLayer(selMask, b, sz.w, sz.h) } : x)) };
+      }
+      docRef.current = g.before; commit(out); return;
+    }
     if (g.moved && d !== g.before) { docRef.current = g.before; commit(d); }
   };
 
   // ── Camadas ──
   const removeLayers = (ids = selIds) => {
     const d = docRef.current; if (!d || !ids.length) return;
-    commit({ ...d, layers: d.layers.filter((l) => !ids.includes(l.id)) });
+    commit({ ...d, layers: opRemove(d.layers, ids) });
     setSelIds((s) => s.filter((x) => !ids.includes(x)));
   };
-  const cloneLayers = (src: Layer[], offset: number) => src.map((l) => ({ ...l, id: uid(), name: offset ? `${l.name} (cópia)` : l.name, x: l.x + offset, y: l.y + offset }) as Layer);
   const duplicate = () => {
     const d = docRef.current; if (!d || !selLayers.length) return;
-    const copies = cloneLayers(selLayers, 12);
-    const top = Math.max(...selLayers.map((l) => d.layers.indexOf(l)));
-    commit({ ...d, layers: [...d.layers.slice(0, top + 1), ...copies, ...d.layers.slice(top + 1)] });
-    setSelIds(copies.map((c) => c.id));
+    const { copies, tops } = cloneLayers(d.layers, selIds, 12, true);
+    commit({ ...d, layers: insertAbove(d.layers, selIds, copies) });
+    setSelIds(tops);
   };
   const copy = () => {
-    if (!selLayers.length) return;
-    clipRef.current = selLayers;
+    const d = docRef.current; if (!d || !selLayers.length) return;
+    const set = withDescendants(d.layers, selIds);
+    clipRef.current = { layers: d.layers.filter((l) => set.has(l.id)), tops: topmost(d.layers, selIds) };
     navigator.clipboard?.writeText(`${CLIP_MARK}${selLayers.length}`).catch(() => {});
-    say(`${selLayers.length} camada(s) copiada(s).`);
+    say(`${clipRef.current.tops.length} camada(s) copiada(s).`);
   };
   const paste = () => {
-    const d = docRef.current; if (!d || !clipRef.current.length) return;
-    const copies = cloneLayers(clipRef.current, 16);
+    const d = docRef.current; if (!d || !clipRef.current.tops.length) return;
+    const { copies, tops } = cloneLayers(clipRef.current.layers, clipRef.current.tops, 16, false);
     commit({ ...d, layers: [...d.layers, ...copies] });
-    setSelIds(copies.map((c) => c.id));
-    clipRef.current = copies;
+    setSelIds(tops);
+    clipRef.current = { layers: copies, tops };
   };
-  const moveTo = (id: string, toIndex: number) => {
+  const doGroup = () => {
+    const d = docRef.current; if (!d || !selIds.length) return;
+    const r = groupLayers(d.layers, selIds);
+    if (!r) return;
+    commit({ ...d, layers: r.layers }); setSel(r.id);
+  };
+  const doUngroup = (id = sel) => {
+    const d = docRef.current; if (!d || !id) return;
+    const g = d.layers.find((l) => l.id === id);
+    if (!g || g.kind !== "group") return;
+    const r = ungroup(d.layers, id);
+    commit({ ...d, layers: r.layers }); setSelIds(r.kids);
+  };
+  const doRasterize = (id = sel) => {
+    const d = docRef.current; if (!d || !id) return;
+    const r = rasterize(d, id); if (r) commit(r);
+  };
+  const mergeDown = () => {
     const d = docRef.current; if (!d) return;
-    const from = d.layers.findIndex((l) => l.id === id);
-    if (from < 0 || from === toIndex) return;
-    const ls = [...d.layers];
-    const [l] = ls.splice(from, 1);
-    ls.splice(Math.max(0, Math.min(ls.length, toIndex)), 0, l);
-    commit({ ...d, layers: ls });
+    if (selIds.length > 1) { const r = mergeLayers(d, selIds); if (r) { commit(r.doc); setSel(r.id); } return; }
+    if (!sel) return;
+    const below = siblingBelow(d.layers, sel);
+    if (!below) { say("Não há camada abaixo para mesclar."); return; }
+    const r = mergeLayers(d, [below.id, sel], below.name);
+    if (r) { commit(r.doc); setSel(r.id); }
   };
-  /** Ordem: "front" e "back" vão ao extremo; "up" e "down" andam uma posição. */
+  const mergeVisible = () => {
+    const d = docRef.current; if (!d) return;
+    const r = mergeLayers(d, kidsOf(d.layers, null).filter((l) => l.visible).map((l) => l.id), "Visíveis");
+    if (r) { commit(r.doc); setSel(r.id); }
+  };
+  const doFlatten = () => { const d = docRef.current; if (d) { commit(flatten(d)); setSelIds([]); } };
+  /** Ordem entre irmãs: "front" e "back" vão ao extremo; "up" e "down" andam uma posição. */
   const reorder = (how: "front" | "back" | "up" | "down") => {
     const d = docRef.current; if (!d || !selIds.length) return;
-    const picked = d.layers.filter((l) => selIds.includes(l.id)), rest = d.layers.filter((l) => !selIds.includes(l.id));
-    let ls: Layer[];
-    if (how === "front") ls = [...rest, ...picked];
-    else if (how === "back") ls = [...picked, ...rest];
-    else {
-      ls = [...d.layers];
-      const idx = ls.map((l, i) => (selIds.includes(l.id) ? i : -1)).filter((i) => i >= 0);
-      if (how === "up") for (const i of idx.reverse()) { if (i < ls.length - 1 && !selIds.includes(ls[i + 1].id)) [ls[i], ls[i + 1]] = [ls[i + 1], ls[i]]; }
-      else for (const i of idx) { if (i > 0 && !selIds.includes(ls[i - 1].id)) [ls[i], ls[i - 1]] = [ls[i - 1], ls[i]]; }
+    const ls = [...d.layers];
+    for (const id of topmost(d.layers, selIds)) {
+      const l = ls.find((x) => x.id === id)!;
+      const sibs = kidsOf(ls, l.parent ?? null);
+      const i = sibs.findIndex((x) => x.id === id);
+      const j = how === "front" ? sibs.length - 1 : how === "back" ? 0 : how === "up" ? i + 1 : i - 1;
+      if (j < 0 || j >= sibs.length || j === i) continue;
+      const target = sibs[j];
+      ls.splice(ls.indexOf(l), 1);
+      const ti = ls.indexOf(target);
+      ls.splice(how === "front" || how === "up" ? ti + 1 : ti, 0, l);
     }
     if (ls.every((l, i) => l === d.layers[i])) return;
     commit({ ...d, layers: ls });
   };
   /** Alinha as camadas selecionadas entre si (2 ou mais) ou ao documento (1). */
-  const align = (how: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom") => {
+  const align = (how: AlignHow) => {
     const d = docRef.current; if (!d || !selLayers.length) return;
     const ref = selLayers.length > 1 ? unionBounds(selLayers) : { x1: 0, y1: 0, x2: d.w, y2: d.h };
-    mutateMany(selIds, (l) => {
-      if (l.locked) return l;
+    const moves = new Map<string, { dx: number; dy: number }>();
+    for (const l of selLayers) {
+      if (l.locked) continue;
       const b = bounds(l);
       const dx = how === "left" ? ref.x1 - b.x1 : how === "right" ? ref.x2 - b.x2 : how === "hcenter" ? (ref.x1 + ref.x2) / 2 - (b.x1 + b.x2) / 2 : 0;
       const dy = how === "top" ? ref.y1 - b.y1 : how === "bottom" ? ref.y2 - b.y2 : how === "vcenter" ? (ref.y1 + ref.y2) / 2 - (b.y1 + b.y2) / 2 : 0;
-      return { ...l, x: l.x + dx, y: l.y + dy };
-    });
+      moves.set(l.id, { dx, dy });
+    }
+    commit({ ...d, layers: translateEach(d.layers, moves) });
   };
   const toggleLock = () => {
     const allLocked = selLayers.every((l) => l.locked);
     mutateMany(selIds, (l) => ({ ...l, locked: !allLocked }));
+  };
+  const toggleClip = () => { if (selected) patch({ clip: !selected.clip }); };
+  const flipLayer = (horizontal: boolean) => {
+    const d = docRef.current; if (!d || !selected) return;
+    if (selected.kind === "group") commit({ ...d, layers: flipGroup(d.layers, selected.id, horizontal) });
+    else patch(horizontal ? { flipX: !selected.flipX } : { flipY: !selected.flipY });
   };
   const maskAction = (how: "invert" | "clear" | "bake") => {
     if (!selected) return;
     if (how === "invert") mutate((l) => ({ ...l, mask: invertMask(l) }));
     else if (how === "clear") mutate((l) => ({ ...l, mask: null }));
     else if (selected.kind === "image") mutate((l) => bakeImageMask(l as ImageLayer));
+  };
+
+  // Lista de camadas em árvore (de cima para baixo, como no painel do Photoshop)
+  const rows = useMemo(() => {
+    const out: { l: Layer; depth: number }[] = [];
+    const walk = (p: string | null, depth: number) => {
+      for (const l of [...kidsOf(layers, p)].reverse()) {
+        out.push({ l, depth });
+        if (l.kind === "group" && !collapsed.has(l.id)) walk(l.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  }, [layers, collapsed]);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  /** Solta a camada id na posição visual vi (antes da linha vi). */
+  const dropAt = (id: string, vi: number) => {
+    const d = docRef.current; if (!d) return;
+    const rs = rowsRef.current;
+    const sub = withDescendants(d.layers, [id]);
+    const ref = rs[vi]?.l;
+    if (ref && sub.has(ref.id)) return;
+    const l = d.layers.find((x) => x.id === id)!;
+    const ls = d.layers.filter((x) => x.id !== id);
+    if (!ref) { ls.unshift({ ...l, parent: null }); commit({ ...d, layers: ls }); return; }
+    const parent = ref.parent ?? null;
+    if (parent && sub.has(parent)) return;
+    const ri = ls.findIndex((x) => x.id === ref.id);
+    ls.splice(ri + 1, 0, { ...l, parent });
+    commit({ ...d, layers: ls });
   };
 
   // Arrastar camadas na lista (mouse, caneta ou toque)
@@ -608,11 +1033,10 @@ export default function ImageEditor() {
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     const y0 = e.clientY;
-    const rows = () => Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-row]") ?? []);
+    const rowEls = () => Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-row]") ?? []);
     const move = (ev: PointerEvent) => {
       if (Math.abs(ev.clientY - y0) < 4 && !rowDragRef.current) return;
-      // posição visual (lista de cima para baixo) → índice no documento (de baixo para cima)
-      const rs = rows();
+      const rs = rowEls();
       let vis = rs.length;
       for (let i = 0; i < rs.length; i++) { const r = rs[i].getBoundingClientRect(); if (ev.clientY < r.top + r.height / 2) { vis = i; break; } }
       setRowDrag({ id, over: vis, y: ev.clientY, active: true });
@@ -621,12 +1045,9 @@ export default function ImageEditor() {
       el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up);
       const rd = rowDragRef.current;
       setRowDrag(null);
-      const d = docRef.current;
-      if (rd?.active && d) {
-        const n = d.layers.length;
-        const fromVis = n - 1 - d.layers.findIndex((l) => l.id === id);
-        const toVis = Math.max(0, Math.min(n - 1, rd.over > fromVis ? rd.over - 1 : rd.over));
-        moveTo(id, n - 1 - toVis);
+      if (rd?.active) {
+        const fromVis = rowsRef.current.findIndex((r) => r.l.id === id);
+        if (rd.over !== fromVis && rd.over !== fromVis + 1) dropAt(id, rd.over);
       }
     };
     el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
@@ -636,27 +1057,29 @@ export default function ImageEditor() {
   const openMenu = (e: React.MouseEvent, id?: string) => {
     e.preventDefault();
     const d = docRef.current; if (!d) return;
-    const target = id ?? hitTest(d.layers, toDoc(e), 4 / zoom, true)?.id;
+    const hit = id ? null : hitTest(d.layers, toDoc(e), 4 / zoom, true);
+    const target = id ?? (hit ? pickTarget(hit).id : undefined);
     if (target && !selIds.includes(target)) setSelIds([target]);
-    if (!target && !clipRef.current.length) { setMenu(null); return; }
+    if (!target && !clipRef.current.tops.length && !selMask) { setMenu(null); return; }
     if (!target) setSelIds([]);
     setMenu({ x: e.clientX, y: e.clientY });
   };
 
   // ── Documento ──
-  const rotate = (dir: 1 | -1) => { const d = docRef.current; if (d) { setCrop(null); commit(rotateDoc(d, dir)); } };
-  const flip = (h: boolean) => { const d = docRef.current; if (d) { setCrop(null); commit(flipDoc(d, h)); } };
+  const rotate = (dir: 1 | -1) => { const d = docRef.current; if (d) { setCrop(null); setSelMask(null); commit(rotateDoc(d, dir)); } };
+  const flip = (h: boolean) => { const d = docRef.current; if (d) { setCrop(null); setSelMask(null); commit(flipDoc(d, h)); } };
   const changeW = (v: number) => { setRw(v); if (lockRatio && doc && v > 0) setRh(Math.max(1, Math.round((v * doc.h) / doc.w))); };
   const changeH = (v: number) => { setRh(v); if (lockRatio && doc && v > 0) setRw(Math.max(1, Math.round((v * doc.w) / doc.h))); };
   const resizeOk = rw >= 1 && rh >= 1 && rw <= 16384 && rh <= 16384;
-  const resize = () => { const d = docRef.current; if (d && resizeOk && (rw !== d.w || rh !== d.h)) commit(scaleDoc(d, Math.round(rw), Math.round(rh))); };
+  const resize = () => { const d = docRef.current; if (d && resizeOk && (rw !== d.w || rh !== d.h)) { setSelMask(null); commit(scaleDoc(d, Math.round(rw), Math.round(rh))); } };
 
-  const startCrop = () => {
+  function startCrop(force = false) {
     const d = docRef.current; if (!d) return;
-    if (crop) { setCrop(null); return; }
+    if (crop && !force) { setCrop(null); return; }
     setSelIds([]); setToolState("select");
-    setCrop(fitRatio({ x: d.w * 0.1, y: d.h * 0.1, w: d.w * 0.8, h: d.h * 0.8 }, RATIOS[ratio], d.w, d.h));
-  };
+    const b = selMask ? selBounds(selMask) : null;
+    setCrop(b ? b : fitRatio({ x: d.w * 0.1, y: d.h * 0.1, w: d.w * 0.8, h: d.h * 0.8 }, RATIOS[ratio], d.w, d.h));
+  }
   const changeRatio = (r: RatioKey) => { setRatio(r); if (crop && doc) setCrop(fitRatio(crop, RATIOS[r], doc.w, doc.h)); };
   const onCropDown = (e: RPE<HTMLDivElement>) => {
     if (!crop || !doc) return;
@@ -690,7 +1113,7 @@ export default function ImageEditor() {
   const applyCrop = () => {
     const d = docRef.current; if (!d || !crop) return;
     const x = Math.round(crop.x), y = Math.round(crop.y), w = Math.max(1, Math.min(d.w - x, Math.round(crop.w))), h = Math.max(1, Math.min(d.h - y, Math.round(crop.h)));
-    setCrop(null);
+    setCrop(null); setSelMask(null);
     commit(cropDoc(d, x, y, w, h));
   };
 
@@ -722,28 +1145,48 @@ export default function ImageEditor() {
     if (!docRef.current || /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement as HTMLElement | null)?.tagName ?? "")) return;
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
     if (e.key === " " && !e.repeat) { e.preventDefault(); setSpaceDown(true); return; }
-    if (mod && k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+    if (filter) { if (e.key === "Escape") cancelFilter(); else if (e.key === "Enter") applyFilter(); return; }
+    if (mod && k === "z" && !e.shiftKey && !e.altKey) { e.preventDefault(); undo(); }
     else if (mod && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
-    else if (mod && k === "d") { e.preventDefault(); duplicate(); }
+    else if (mod && k === "g") { e.preventDefault(); if (e.shiftKey) doUngroup(); else if (e.altKey) toggleClip(); else doGroup(); }
+    else if (mod && k === "j") { e.preventDefault(); if (selMask) layerViaCopy(e.shiftKey); else duplicate(); }
+    else if (mod && k === "d") { e.preventDefault(); deselect(); }
+    else if (mod && k === "e") { e.preventDefault(); if (e.shiftKey) mergeVisible(); else mergeDown(); }
+    else if (mod && k === "i") { e.preventDefault(); if (e.shiftKey) invertSelection(); else openFilter("invert"); }
+    else if (mod && k === "u") { e.preventDefault(); openFilter(e.shiftKey ? "desaturate" : "huesat"); }
+    else if (mod && k === "l") { e.preventDefault(); openFilter("levels"); }
+    else if (mod && k === "r") { e.preventDefault(); setRulers((r) => !r); }
+    else if (mod && (e.key === "'" || e.key === "\"")) { e.preventDefault(); setGrid((g) => ({ ...g, on: !g.on })); }
+    else if (mod && k === "0") { e.preventDefault(); setZoomSel(null); }
+    else if (mod && k === "1") { e.preventDefault(); setZoomSel(1); }
+    else if (mod && (k === "=" || k === "+")) { e.preventDefault(); setZoomSel(Math.min(16, zoom * 1.25)); }
+    else if (mod && k === "-") { e.preventDefault(); setZoomSel(Math.max(0.05, zoom / 1.25)); }
     else if (mod && k === "c" && selLayers.length && !window.getSelection()?.toString()) { e.preventDefault(); copy(); }
     else if (mod && k === "x" && selLayers.length) { e.preventDefault(); copy(); removeLayers(); }
-    else if (mod && k === "a") { e.preventDefault(); setSelIds(docRef.current.layers.filter((l) => l.visible && !l.locked).map((l) => l.id)); }
+    else if (mod && k === "a") { e.preventDefault(); if (e.shiftKey) selectAll(); else setSelIds(kidsOf(docRef.current.layers, null).filter((l) => l.visible && !l.locked).map((l) => l.id)); }
     else if (mod && k === "]") { e.preventDefault(); reorder(e.shiftKey ? "front" : "up"); }
     else if (mod && k === "[") { e.preventDefault(); reorder(e.shiftKey ? "back" : "down"); }
+    else if (e.key === "Backspace" && e.altKey && !mod) { e.preventDefault(); fillSelection(color); }
+    else if (e.key === "Backspace" && mod) { e.preventDefault(); fillSelection(color2); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && selMask && leaf) { e.preventDefault(); eraseSelection(); }
     else if ((e.key === "Delete" || e.key === "Backspace") && selLayers.length) { e.preventDefault(); removeLayers(); }
     else if (e.key === "Escape") { setCrop(null); setSelIds([]); setToolState("select"); setMenu(null); }
     else if (e.key === "Enter" && crop) applyCrop();
     else if (!mod && (k === "]" || k === "[")) {
-      const f = k === "]" ? 1.2 : 1 / 1.2;
-      if (tool === "eraser") setEraserSize((s) => clampInt(s * f + (k === "]" ? 1 : -1), 1, 500));
-      else setBrushSize((s) => clampInt(s * f + (k === "]" ? 1 : -1), 1, 500));
+      const f = k === "]" ? 1.2 : 1 / 1.2, inc = k === "]" ? 1 : -1;
+      if (tool === "eraser") setEraserSize((s) => clampInt(s * f + inc, 1, 500));
+      else if (RETOUCH.includes(tool)) setRtSize((s) => clampInt(s * f + inc, 1, 500));
+      else setBrushSize((s) => clampInt(s * f + inc, 1, 500));
     } else if (selLayers.length && e.key.startsWith("Arrow")) {
       e.preventDefault();
       const s = e.shiftKey ? 10 : 1;
       const dx = k === "arrowleft" ? -s : k === "arrowright" ? s : 0, dy = k === "arrowup" ? -s : k === "arrowdown" ? s : 0;
-      mutateMany(selIds, (l) => (l.locked ? l : { ...l, x: l.x + dx, y: l.y + dy }), "nudge");
-    } else if (!mod && !e.altKey) {
-      const t = TOOLS.find((x) => x.key.toLowerCase() === k);
+      const d = docRef.current;
+      commit({ ...d, layers: translate(d.layers, topmost(d.layers, selIds).filter((id) => !d.layers.find((l) => l.id === id)?.locked), dx, dy) }, "nudge");
+    } else if (!mod && !e.altKey && k === "x") { setColor(color2); setColor2(color); }
+    else if (!mod && !e.altKey && k === "d") { setColor("#000000"); setColor2("#ffffff"); }
+    else if (!mod && !e.altKey) {
+      const t = TOOLS.find((x) => x.key?.toLowerCase() === k);
       if (t) setTool(t.id);
     }
   };
@@ -754,7 +1197,7 @@ export default function ImageEditor() {
       if (/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement as HTMLElement | null)?.tagName ?? "")) return;
       const text = e.clipboardData?.getData("text/plain") ?? "";
       const f = Array.from(e.clipboardData?.items ?? []).find((i) => i.type.startsWith("image/"))?.getAsFile();
-      if (docRef.current && clipRef.current.length && (text.startsWith(CLIP_MARK) || !f)) { e.preventDefault(); paste(); return; }
+      if (docRef.current && clipRef.current.tops.length && (text.startsWith(CLIP_MARK) || !f)) { e.preventDefault(); paste(); return; }
       if (!f) return;
       e.preventDefault();
       if (docRef.current) void addImage(f, "colada.png"); else void open(f, "colada.png");
@@ -813,21 +1256,136 @@ export default function ImageEditor() {
   }
 
   const z = zoom;
-  const visualLayers = [...layers].reverse();
-  const dragFromVis = rowDrag ? visualLayers.findIndex((l) => l.id === rowDrag.id) : -1;
+  const dragFromVis = rowDrag ? rows.findIndex((r) => r.l.id === rowDrag.id) : -1;
   const panning = tool === "hand" || spaceDown;
   const paperCursor = panning ? (drag.current?.kind === "pan" ? "grabbing" : "grab")
-    : tool === "select" ? "default" : tool === "text" ? "text" : tool === "brush" || tool === "eraser" ? "none" : "crosshair";
+    : tool === "select" ? "default" : tool === "text" ? "text" : tool === "brush" || tool === "eraser" || RETOUCH.includes(tool) ? "none" : tool === "bucket" || tool === "picker" ? "cell" : "crosshair";
   const multiBox = selLayers.length > 1 ? unionBounds(selLayers) : null;
-  const brushPreview = (tool === "brush" || tool === "eraser") && cursor && !panning ? (tool === "brush" ? brushSize : eraserSize) * z : 0;
+  const previewSize = tool === "brush" ? brushSize : tool === "eraser" ? eraserSize : RETOUCH.includes(tool) ? rtSize : 0;
+  const brushPreview = previewSize && cursor && !panning ? previewSize * z : 0;
   const iconBtn = "rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-text disabled:opacity-40";
-  const hint = panning ? "Arraste para mover a visualização." :
-    tool === "select" ? "Clique para selecionar (Shift = vários), arraste num espaço vazio para selecionar em área, arraste para mover (Alt = sem encaixe). Botão direito: mais opções." :
-    tool === "text" ? "Clique na imagem para colocar o texto." :
-    tool === "brush" ? "Desenhe à mão livre. Cada traço vira uma camada. [ e ] mudam o tamanho." :
-    tool === "eraser" ? "Apaga (ou restaura) partes da camada selecionada, sem perder o original: é uma máscara. [ e ] mudam o tamanho." :
-    tool === "picker" ? "Clique na imagem para pegar a cor (vai para o pincel e as formas novas)." :
-    "Arraste na imagem para desenhar (Shift = proporção fixa / ângulos de 45°).";
+  const canClipSel = !!selected && kidsOf(layers, selected.parent ?? null).findIndex((x) => x.id === selected.id) > 0;
+  const HINTS: Partial<Record<Tool, string>> = {
+    select: "Clique para selecionar (Shift = várias; duplo clique entra no grupo), arraste num espaço vazio para selecionar em área, arraste para mover (Alt = sem encaixe). Botão direito: mais opções.",
+    hand: "Arraste para mover a visualização.",
+    marquee: "Arraste para selecionar um retângulo (Shift = adicionar, Alt = subtrair). Clique sem arrastar para desmarcar.",
+    marqueeEllipse: "Arraste para selecionar uma elipse (Shift = adicionar, Alt = subtrair).",
+    lasso: "Desenhe à mão livre em volta da área (Shift = adicionar, Alt = subtrair).",
+    wand: "Clique numa cor para selecionar a região parecida (Shift = adicionar, Alt = subtrair).",
+    brush: "Desenhe à mão livre. Cada traço vira uma camada; com seleção ativa, o traço fica só dentro dela. [ e ] mudam o tamanho.",
+    eraser: "Apaga (ou restaura) partes da camada selecionada, sem perder o original: é uma máscara. [ e ] mudam o tamanho.",
+    bucket: "Clique para preencher a região de cor parecida com a cor principal (vira uma camada nova).",
+    gradient: "Arraste para criar um degradê da cor principal até a secundária (Shift = ângulos de 45°).",
+    picker: "Clique para pegar a cor principal; Alt + clique pega a secundária.",
+    clone: "Alt + clique define a origem; depois pinte para copiar dessa área. Funciona em camadas de imagem.",
+    blurTool: "Pinte para desfocar, dar nitidez ou borrar a imagem. [ e ] mudam o tamanho.",
+    dodgeTool: "Pinte para clarear, escurecer, saturar ou dessaturar a imagem. [ e ] mudam o tamanho.",
+    text: "Clique na imagem para colocar o texto.",
+  };
+  const hint = panning ? "Arraste para mover a visualização." : HINTS[tool] ?? "Arraste na imagem para desenhar (Shift = proporção fixa / ângulos de 45°).";
+
+  const menus: { label: string; items: MenuEntry[] }[] = [
+    { label: "Arquivo", items: [
+      { label: "Abrir imagem…", onClick: () => fileRef.current?.click() },
+      { label: "Adicionar imagem como camada…", onClick: () => addImgRef.current?.click() },
+      "sep",
+      { label: "Abrir projeto…", onClick: () => projRef.current?.click() },
+      { label: "Salvar projeto (.mtimg.json)", onClick: saveProject },
+      "sep",
+      { label: "Exportar imagem…", onClick: () => exportRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }) },
+    ] },
+    { label: "Editar", items: [
+      { label: "Desfazer", keys: "Ctrl+Z", onClick: undo, disabled: !undoRef.current.length },
+      { label: "Refazer", keys: "Ctrl+Y", onClick: redo, disabled: !redoRef.current.length },
+      "sep",
+      { label: "Recortar camadas", keys: "Ctrl+X", onClick: () => { copy(); removeLayers(); }, disabled: !selLayers.length },
+      { label: "Copiar camadas", keys: "Ctrl+C", onClick: copy, disabled: !selLayers.length },
+      { label: "Colar camadas", keys: "Ctrl+V", onClick: paste, disabled: !clipRef.current.tops.length },
+      "sep",
+      { label: "Preencher com a cor principal", keys: "Alt+Backspace", onClick: () => fillSelection(color) },
+      { label: "Preencher com a cor secundária", keys: "Ctrl+Backspace", onClick: () => fillSelection(color2) },
+      { label: "Traçar a seleção (4 px)", onClick: () => strokeSelection(4), disabled: !selMask },
+      "sep",
+      { label: "Espelhar camada na horizontal", onClick: () => flipLayer(true), disabled: !selected },
+      { label: "Espelhar camada na vertical", onClick: () => flipLayer(false), disabled: !selected },
+    ] },
+    { label: "Imagem", items: [
+      ...["brightness", "levels", "huesat", "colorbal", "vibrance", "autotone", "desaturate", "invert", "sepia", "threshold", "posterize"].map((id) => {
+        const f = FILTERS.find((x) => x.id === id)!;
+        const keysFor: Record<string, string> = { levels: "Ctrl+L", huesat: "Ctrl+U", desaturate: "Ctrl+Shift+U", invert: "Ctrl+I" };
+        return { label: `${f.label}${f.params.length ? "…" : ""}`, keys: keysFor[id], onClick: () => openFilter(id), disabled: !selected } as MenuEntry;
+      }),
+      "sep",
+      { label: "Girar tela 90° à direita", onClick: () => rotate(1) },
+      { label: "Girar tela 90° à esquerda", onClick: () => rotate(-1) },
+      { label: "Espelhar tela na horizontal", onClick: () => flip(true) },
+      { label: "Espelhar tela na vertical", onClick: () => flip(false) },
+      { label: "Corte demarcado", keys: "C", onClick: () => startCrop(true) },
+      { label: "Cortar na seleção", onClick: cropToSelection, disabled: !selMask },
+    ] },
+    { label: "Camada", items: [
+      { label: "Agrupar camadas", keys: "Ctrl+G", onClick: doGroup, disabled: !selIds.length },
+      { label: "Desagrupar", keys: "Ctrl+Shift+G", onClick: () => doUngroup(), disabled: selected?.kind !== "group" },
+      { label: "Duplicar", keys: "Ctrl+J", onClick: duplicate, disabled: !selLayers.length },
+      { label: "Camada via cópia", keys: "Ctrl+J", onClick: () => layerViaCopy(false), disabled: !selMask || !leaf },
+      { label: "Camada via recorte", keys: "Ctrl+Shift+J", onClick: () => layerViaCopy(true), disabled: !selMask || !leaf },
+      { label: "Excluir", keys: "Delete", onClick: () => removeLayers(), disabled: !selLayers.length },
+      "sep",
+      { label: "Máscara a partir da seleção", onClick: maskFromSelection, disabled: !selMask || !leaf },
+      { label: "Inverter máscara", onClick: () => maskAction("invert"), disabled: !selected?.mask },
+      { label: "Aplicar máscara", onClick: () => maskAction("bake"), disabled: !selected?.mask || selected.kind !== "image" },
+      { label: "Remover máscara", onClick: () => maskAction("clear"), disabled: !selected?.mask },
+      { label: selected?.clip ? "Liberar máscara de recorte" : "Criar máscara de recorte", keys: "Ctrl+Alt+G", onClick: toggleClip, disabled: !canClipSel },
+      "sep",
+      { label: "Trazer para a frente", keys: "Ctrl+Shift+]", onClick: () => reorder("front"), disabled: !selIds.length },
+      { label: "Avançar", keys: "Ctrl+]", onClick: () => reorder("up"), disabled: !selIds.length },
+      { label: "Recuar", keys: "Ctrl+[", onClick: () => reorder("down"), disabled: !selIds.length },
+      { label: "Enviar para trás", keys: "Ctrl+Shift+[", onClick: () => reorder("back"), disabled: !selIds.length },
+      "sep",
+      { label: "Rasterizar camada", onClick: () => doRasterize(), disabled: !selected || selected.kind === "image" },
+      { label: selIds.length > 1 ? "Mesclar camadas" : "Mesclar para baixo", keys: "Ctrl+E", onClick: mergeDown, disabled: !selIds.length },
+      { label: "Mesclar visíveis", keys: "Ctrl+Shift+E", onClick: mergeVisible },
+      { label: "Achatar imagem", onClick: doFlatten },
+    ] },
+    { label: "Seleção", items: [
+      { label: "Tudo", keys: "Ctrl+Shift+A", onClick: selectAll },
+      { label: "Desmarcar", keys: "Ctrl+D", onClick: deselect, disabled: !selMask },
+      { label: "Inverter seleção", keys: "Ctrl+Shift+I", onClick: invertSelection },
+      { label: "Pixels da camada", onClick: () => selectLayerPixels(), disabled: !selected },
+      "sep",
+      { label: "Apagar seleção na camada", keys: "Delete", onClick: eraseSelection, disabled: !selMask || !leaf },
+      { label: "Todas as camadas", keys: "Ctrl+A", onClick: () => setSelIds(kidsOf(layers, null).filter((l) => l.visible && !l.locked).map((l) => l.id)) },
+    ] },
+    { label: "Filtro", items: ["gaussian", "motion", "sharpen", "noise", "median", "pixelate", "halftone", "emboss", "edges", "vignette"].map((id) => {
+      const f = FILTERS.find((x) => x.id === id)!;
+      return { label: `${f.label}${f.params.length ? "…" : ""}`, onClick: () => openFilter(id), disabled: !selected } as MenuEntry;
+    }) },
+    { label: "Visualizar", items: [
+      { label: "Aumentar zoom", keys: "Ctrl++", onClick: () => setZoomSel(Math.min(16, z * 1.25)) },
+      { label: "Diminuir zoom", keys: "Ctrl+-", onClick: () => setZoomSel(Math.max(0.05, z / 1.25)) },
+      { label: "Ajustar à tela", keys: "Ctrl+0", onClick: () => setZoomSel(null) },
+      { label: "Tamanho real (100%)", keys: "Ctrl+1", onClick: () => setZoomSel(1) },
+      "sep",
+      { label: rulers ? "Ocultar réguas" : "Mostrar réguas", keys: "Ctrl+R", onClick: () => setRulers((r) => !r) },
+      { label: grid.on ? "Ocultar grade" : "Mostrar grade", keys: "Ctrl+'", onClick: () => setGrid((g) => ({ ...g, on: !g.on })) },
+      { label: grid.snap ? "Não encaixar na grade" : "Encaixar na grade", onClick: () => setGrid((g) => ({ ...g, snap: !g.snap })) },
+      { label: "Limpar guias", onClick: () => setGuides({ v: [], h: [] }), disabled: !guides.v.length && !guides.h.length },
+    ] },
+  ];
+
+  const selModeSeg = (
+    <Segmented value={selMode} onChange={setSelMode} ariaLabel="Modo da seleção"
+      options={[{ value: "new", label: "Nova" }, { value: "add", label: "Adicionar" }, { value: "sub", label: "Subtrair" }, { value: "inter", label: "Interseção" }]} />
+  );
+  const selButtons = selMask && (
+    <span className="flex gap-1">
+      <Button variant="ghost" size="sm" onClick={deselect}>Desmarcar</Button>
+      <Button variant="ghost" size="sm" onClick={invertSelection}>Inverter</Button>
+    </span>
+  );
+  const range = (id: string, label: string, value: number, set: (v: number) => void, min: number, max: number, unit = "") => (
+    <div className="flex w-56 items-center gap-2"><span className="whitespace-nowrap text-muted">{label}</span><Range id={id} value={value} min={min} max={max} onChange={set} format={(v) => `${v}${unit}`} /></div>
+  );
 
   return (
     <>
@@ -836,21 +1394,25 @@ export default function ImageEditor() {
       {projInput}
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
 
+      <MenuBar menus={menus} />
+
       {/* Barra de ferramentas */}
       <div className="flex flex-wrap items-center gap-1 rounded-card border border-border bg-surface p-2" role="toolbar" aria-label="Ferramentas">
-        {TOOLS.map((t, i) => (
+        {TOOLS.map((t) => (
           <span key={t.id} className="contents">
-            {(i === 2 || i === 5 || i === 11) && <span className="mx-1 h-6 w-px bg-border" />}
-            <button type="button" title={`${t.label} (${t.key})`} aria-label={t.label} aria-pressed={tool === t.id}
+            {t.sep && <span className="mx-1 h-6 w-px bg-border" />}
+            <button type="button" title={`${t.label}${t.key ? ` (${t.key})` : ""}`} aria-label={t.label} aria-pressed={tool === t.id || (t.id === "crop" && !!crop)}
               onClick={() => setTool(t.id)}
-              className={`rounded-lg p-2 ${tool === t.id ? "bg-brand text-brand-contrast" : "text-muted hover:bg-surface-2 hover:text-text"}`}>{t.icon}</button>
+              className={`rounded-lg p-2 ${tool === t.id || (t.id === "crop" && crop) ? "bg-brand text-brand-contrast" : "text-muted hover:bg-surface-2 hover:text-text"}`}>{t.icon}</button>
           </span>
         ))}
         <button type="button" title="Adicionar imagem como camada" aria-label="Adicionar imagem" onClick={() => addImgRef.current?.click()} className={iconBtn}><ImagePlus size={18} /></button>
         <span className="mx-1 h-6 w-px bg-border" />
-        <label className="flex items-center gap-1 rounded-lg px-1 text-xs text-muted" title="Cor atual (pincel e formas novas)">
-          <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Cor atual" data-testid="editor-color" className="h-7 w-8 cursor-pointer rounded border border-border" />
-        </label>
+        <span className="relative mr-1 h-9 w-11" title="Cor principal e secundária (X troca, D volta ao preto e branco)">
+          <input type="color" value={color2} onChange={(e) => setColor2(e.target.value)} aria-label="Cor secundária" data-testid="editor-color2" className="absolute right-0 bottom-0 h-6 w-7 cursor-pointer rounded border border-border" />
+          <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Cor atual" data-testid="editor-color" className="absolute top-0 left-0 h-6 w-7 cursor-pointer rounded border border-border" />
+        </span>
+        <button type="button" title="Trocar cores (X)" aria-label="Trocar cores" onClick={() => { setColor(color2); setColor2(color); }} className={iconBtn}><ArrowLeftRight size={16} /></button>
         <span className="mx-1 h-6 w-px bg-border" />
         <button type="button" title="Desfazer (Ctrl+Z)" aria-label="Desfazer" onClick={undo} disabled={!undoRef.current.length} className={iconBtn}><Undo2 size={18} /></button>
         <button type="button" title="Refazer (Ctrl+Y)" aria-label="Refazer" onClick={redo} disabled={!redoRef.current.length} className={iconBtn}><Redo2 size={18} /></button>
@@ -859,32 +1421,65 @@ export default function ImageEditor() {
         <button type="button" title="Tamanho real (100%)" onClick={() => setZoomSel(1)} className="min-w-14 rounded-lg px-1 py-2 text-xs tabular-nums text-muted hover:bg-surface-2 hover:text-text" data-testid="editor-zoom">{Math.round(z * 100)}%</button>
         <button type="button" title="Aumentar zoom (ou Ctrl + roda do mouse)" aria-label="Aumentar zoom" onClick={() => setZoomSel(Math.min(16, z * 1.25))} className={iconBtn}><ZoomIn size={18} /></button>
         <button type="button" title="Ajustar à tela" aria-label="Ajustar à tela" onClick={() => setZoomSel(null)} className={iconBtn}><Maximize size={18} /></button>
-        <button type="button" title="Réguas e guias" aria-label="Réguas" aria-pressed={rulers} onClick={() => setRulers((r) => !r)} className={`rounded-lg p-2 ${rulers ? "text-brand" : "text-muted"} hover:bg-surface-2`}><Ruler size={18} /></button>
+        <button type="button" title="Réguas e guias (Ctrl+R)" aria-label="Réguas" aria-pressed={rulers} onClick={() => setRulers((r) => !r)} className={`rounded-lg p-2 ${rulers ? "text-brand" : "text-muted"} hover:bg-surface-2`}><Ruler size={18} /></button>
+        <button type="button" title="Grade (Ctrl+')" aria-label="Grade" aria-pressed={grid.on} onClick={() => setGrid((g) => ({ ...g, on: !g.on }))} className={`rounded-lg p-2 ${grid.on ? "text-brand" : "text-muted"} hover:bg-surface-2`}><Grid3x3 size={18} /></button>
         <span className="ml-auto pr-2 text-xs tabular-nums text-muted" data-testid="editor-dims">
           {doc.w} × {doc.h} px{crop ? ` · recorte: ${Math.round(crop.w)} × ${Math.round(crop.h)} px` : ""}{cursor ? ` · ${Math.round(cursor.x)}, ${Math.round(cursor.y)}` : ""}
         </span>
       </div>
 
       {/* Opções da ferramenta */}
-      {(tool === "brush" || tool === "eraser") && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-card border border-border bg-surface px-3 py-2 text-sm" data-testid="editor-tool-options">
-          {tool === "brush" ? (
-            <>
-              <span className="font-medium">Pincel</span>
-              <div className="flex w-56 items-center gap-2"><span className="text-muted">Tamanho</span><Range id="br-size" value={brushSize} min={1} max={200} onChange={setBrushSize} format={(v) => `${v}px`} /></div>
-              <div className="flex w-56 items-center gap-2"><span className="text-muted">Opacidade</span><Range id="br-op" value={brushOpacity} min={5} max={100} onChange={setBrushOpacity} format={(v) => `${v}%`} /></div>
-            </>
-          ) : (
-            <>
-              <span className="font-medium">Borracha</span>
-              <Segmented value={eraserMode} onChange={setEraserMode} ariaLabel="Modo da borracha" options={[{ value: "erase", label: "Apagar" }, { value: "restore", label: "Restaurar" }]} />
-              <div className="flex w-56 items-center gap-2"><span className="text-muted">Tamanho</span><Range id="er-size" value={eraserSize} min={1} max={300} onChange={setEraserSize} format={(v) => `${v}px`} /></div>
-              <Checkbox checked={eraserSoft} onChange={setEraserSoft} label="Borda suave" />
-              <span className="text-xs text-muted">{selected ? `Camada: ${selected.name}` : "Clique sobre uma camada para apagar nela"}</span>
-            </>
-          )}
-        </div>
-      )}
+      <div className="flex min-h-12 flex-wrap items-center gap-x-5 gap-y-2 rounded-card border border-border bg-surface px-3 py-2 text-sm" data-testid="editor-tool-options">
+        <span className="font-medium">{TOOLS.find((t) => t.id === tool)?.label}</span>
+        {tool === "select" && (
+          <>
+            <span className="flex items-center gap-2 text-muted">Seleção automática
+              <Segmented value={autoSel} onChange={setAutoSel} ariaLabel="Seleção automática" options={[{ value: "group", label: "Grupo" }, { value: "layer", label: "Camada" }]} /></span>
+            {selLayers.length > 0 && <AlignButtons align={align} />}
+          </>
+        )}
+        {tool === "brush" && (<>{range("br-size", "Tamanho", brushSize, setBrushSize, 1, 200, "px")}{range("br-op", "Opacidade", brushOpacity, setBrushOpacity, 5, 100, "%")}</>)}
+        {tool === "eraser" && (
+          <>
+            <Segmented value={eraserMode} onChange={setEraserMode} ariaLabel="Modo da borracha" options={[{ value: "erase", label: "Apagar" }, { value: "restore", label: "Restaurar" }]} />
+            {range("er-size", "Tamanho", eraserSize, setEraserSize, 1, 300, "px")}
+            <Checkbox checked={eraserSoft} onChange={setEraserSoft} label="Borda suave" />
+            <span className="text-xs text-muted">{leaf ? `Camada: ${leaf.name}` : "Clique sobre uma camada para apagar nela"}</span>
+          </>
+        )}
+        {(tool === "marquee" || tool === "marqueeEllipse" || tool === "lasso") && (<>{selModeSeg}{range("sel-feather", "Suavizar", feather, setFeather, 0, 100, "px")}{selButtons}</>)}
+        {(tool === "wand" || tool === "bucket") && (
+          <>
+            {tool === "wand" && selModeSeg}
+            {range("sel-tol", "Tolerância", tolerance, setTolerance, 0, 255)}
+            <Checkbox checked={contiguous} onChange={setContiguous} label="Contíguo" />
+            <Checkbox checked={sampleAll} onChange={setSampleAll} label="Todas as camadas" />
+            {tool === "wand" && selButtons}
+          </>
+        )}
+        {tool === "gradient" && (
+          <>
+            <Segmented value={gradType} onChange={setGradType} ariaLabel="Tipo de degradê" options={[{ value: "linear", label: "Linear" }, { value: "radial", label: "Radial" }]} />
+            <Checkbox checked={gradFade} onChange={setGradFade} label="Cor principal → transparente" />
+          </>
+        )}
+        {RETOUCH.includes(tool) && (
+          <>
+            {tool === "blurTool" && <Segmented value={blurMode} onChange={setBlurMode} ariaLabel="Modo" options={[{ value: "blur", label: "Desfocar" }, { value: "sharpen", label: "Nitidez" }, { value: "smudge", label: "Borrar" }]} />}
+            {tool === "dodgeTool" && <Segmented value={dodgeMode} onChange={setDodgeMode} ariaLabel="Modo" options={[{ value: "dodge", label: "Clarear" }, { value: "burn", label: "Escurecer" }, { value: "saturate", label: "Saturar" }, { value: "desaturate", label: "Dessaturar" }]} />}
+            {range("rt-size", "Tamanho", rtSize, setRtSize, 2, 400, "px")}
+            {range("rt-str", "Intensidade", rtStrength, setRtStrength, 1, 100, "%")}
+            {tool === "clone" && <span className="text-xs text-muted">{cloneSrc ? `Origem: ${Math.round(cloneSrc.x)}, ${Math.round(cloneSrc.y)}` : "Alt + clique para definir a origem"}</span>}
+          </>
+        )}
+        {SHAPES.includes(tool) && <span className="text-xs text-muted">Usa a cor principal. Depois de desenhar, ajuste preenchimento, borda e efeitos no painel.</span>}
+        {grid.on && (
+          <span className="ml-auto flex items-center gap-2 text-xs text-muted">Grade
+            <span className="w-24"><NumberInput id="grid-size" value={grid.size} min={4} max={1000} suffix="px" onChange={(size) => size >= 4 && setGrid((g) => ({ ...g, size }))} /></span>
+            <Checkbox checked={grid.snap} onChange={(snapOn) => setGrid((g) => ({ ...g, snap: snapOn }))} label="Encaixar" />
+          </span>
+        )}
+      </div>
       {(notice || bgJob) && (
         <p className="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full border border-border bg-surface px-4 py-2 text-sm shadow-xl" role="status" data-testid="editor-status">
           {bgJob ? `${bgJob.stage}${bgJob.pct !== null ? ` ${bgJob.pct}%` : ""}` : notice}
@@ -903,8 +1498,38 @@ export default function ImageEditor() {
                 <div ref={paperRef} className="checker relative shrink-0 shadow-lg" style={{ width: doc.w * z, height: doc.h * z, touchAction: "none", cursor: paperCursor }}
                   onPointerDown={onPaperDown} onPointerMove={onPaperMove} onPointerUp={onPaperUp} onPointerCancel={onPaperUp}
                   onPointerLeave={() => !drag.current && setCursor(null)} onContextMenu={(e) => openMenu(e)} onAuxClick={(e) => e.button === 1 && e.preventDefault()}
-                  onDoubleClick={() => { if (selected?.kind === "text") { textRef.current?.focus(); textRef.current?.select(); } }}>
+                  onDoubleClick={(e) => {
+                    const d = docRef.current; if (!d || tool !== "select") return;
+                    const hit = hitTest(d.layers, toDoc(e), 4 / zoom);
+                    if (hit && hit.id !== sel) setSel(hit.id);
+                    const t = hit ?? selected;
+                    if (t?.kind === "text") setTimeout(() => { textRef.current?.focus(); textRef.current?.select(); }, 30);
+                  }}>
                   <canvas ref={cvRef} data-testid="editor-canvas" className="pointer-events-none absolute inset-0 block h-full w-full" style={{ imageRendering: z >= 2 ? "pixelated" : "auto" }} />
+                  {/* Grade */}
+                  {grid.on && (
+                    <div className="pointer-events-none absolute inset-0 z-10" style={{
+                      backgroundImage: "linear-gradient(to right, rgba(128,128,128,.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(128,128,128,.45) 1px, transparent 1px)",
+                      backgroundSize: `${grid.size * z}px ${grid.size * z}px`,
+                    }} />
+                  )}
+                  {/* Seleção de pixels */}
+                  <canvas ref={antsRef} data-testid="editor-ants" className="pointer-events-none absolute inset-0 z-20 block h-full w-full" style={{ display: selMask ? "block" : "none", imageRendering: "pixelated" }} />
+                  {(selShape || gradLine || (tool === "clone" && cloneSrc)) && (
+                    <svg className="pointer-events-none absolute inset-0 z-30" width={doc.w * z} height={doc.h * z}>
+                      {selShape?.kind === "rect" && <rect x={selShape.r.x * z} y={selShape.r.y * z} width={selShape.r.w * z} height={selShape.r.h * z} fill="rgba(46,230,166,.08)" stroke="#fff" strokeDasharray="4 4" style={{ mixBlendMode: "difference" }} />}
+                      {selShape?.kind === "ellipse" && <ellipse cx={(selShape.r.x + selShape.r.w / 2) * z} cy={(selShape.r.y + selShape.r.h / 2) * z} rx={(selShape.r.w / 2) * z} ry={(selShape.r.h / 2) * z} fill="rgba(46,230,166,.08)" stroke="#fff" strokeDasharray="4 4" style={{ mixBlendMode: "difference" }} />}
+                      {selShape?.kind === "lasso" && <polyline points={selShape.pts.map((q) => `${q.x * z},${q.y * z}`).join(" ")} fill="rgba(46,230,166,.08)" stroke="#fff" strokeDasharray="4 4" style={{ mixBlendMode: "difference" }} />}
+                      {gradLine && (
+                        <>
+                          <line x1={gradLine.a.x * z} y1={gradLine.a.y * z} x2={gradLine.b.x * z} y2={gradLine.b.y * z} stroke="#fff" strokeWidth={2} style={{ mixBlendMode: "difference" }} />
+                          <circle cx={gradLine.a.x * z} cy={gradLine.a.y * z} r={4} fill={color} stroke="#fff" />
+                          <circle cx={gradLine.b.x * z} cy={gradLine.b.y * z} r={4} fill={gradFade ? "transparent" : color2} stroke="#fff" />
+                        </>
+                      )}
+                      {tool === "clone" && cloneSrc && <g stroke="#fff" strokeWidth={1.5} style={{ mixBlendMode: "difference" }}><circle cx={cloneSrc.x * z} cy={cloneSrc.y * z} r={8} fill="none" /><line x1={cloneSrc.x * z - 12} y1={cloneSrc.y * z} x2={cloneSrc.x * z + 12} y2={cloneSrc.y * z} /><line x1={cloneSrc.x * z} y1={cloneSrc.y * z - 12} x2={cloneSrc.x * z} y2={cloneSrc.y * z + 12} /></g>}
+                    </svg>
+                  )}
                   {/* Guias */}
                   {rulers && guides.v.map((x, i) => x > -9999 && (
                     <div key={`v${i}`} className="absolute top-0 bottom-0 z-10 w-[7px] -translate-x-[3px] cursor-ew-resize" style={{ left: x * z }} onPointerDown={(e) => onRulerDown(e, "v", i)}>
@@ -920,7 +1545,7 @@ export default function ImageEditor() {
                   {selected && !crop && selected.visible && tool === "select" && (
                     <div className="pointer-events-none absolute z-20" data-testid="editor-selection"
                       style={{ left: selected.x * z, top: selected.y * z, width: Math.max(1, selected.w * z), height: Math.max(1, selected.h * z), transform: `rotate(${selected.rotation}deg)` }}>
-                      <div className="absolute -inset-px border border-brand" />
+                      <div className={`absolute -inset-px border border-brand ${selected.kind === "group" ? "border-dashed" : ""}`} />
                       {!selected.locked && HANDLES.map((h) => (
                         <div key={h} data-h={h} className="pointer-events-auto absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-brand bg-white"
                           style={{ left: `${HANDLE_POS[h][0] * 100}%`, top: `${HANDLE_POS[h][1] * 100}%`, cursor: `${h}-resize` }} />
@@ -974,18 +1599,41 @@ export default function ImageEditor() {
 
         {/* Painéis */}
         <div className="space-y-4">
-          <Section title="Camadas" actions={<span className="text-xs text-muted">{layers.length}</span>}>
+          {filter && (
+            <FilterPanel def={filter.def} params={filter.params} preview={filter.preview} hasSel={!!selMask}
+              target={layers.find((l) => l.id === filter.layerId)?.name ?? ""}
+              setParam={(k, v) => setFilter((f) => (f ? { ...f, params: { ...f.params, [k]: v } } : f))}
+              setPreview={(preview) => setFilter((f) => (f ? { ...f, preview } : f))}
+              onApply={applyFilter} onCancel={cancelFilter} />
+          )}
+
+          <Section title="Camadas" actions={
+            <span className="flex items-center gap-1">
+              <button type="button" title="Agrupar (Ctrl+G)" aria-label="Agrupar camadas" onClick={doGroup} disabled={!selIds.length} className="rounded p-1 text-muted hover:text-text disabled:opacity-40"><Group size={15} /></button>
+              <button type="button" title="Desagrupar (Ctrl+Shift+G)" aria-label="Desagrupar" onClick={() => doUngroup()} disabled={selected?.kind !== "group"} className="rounded p-1 text-muted hover:text-text disabled:opacity-40"><Ungroup size={15} /></button>
+              <button type="button" title="Mesclar para baixo (Ctrl+E)" aria-label="Mesclar para baixo" onClick={mergeDown} disabled={!selIds.length} className="rounded p-1 text-muted hover:text-text disabled:opacity-40"><Layers size={15} /></button>
+              <span className="pl-1 text-xs text-muted">{layers.filter((l) => l.kind !== "group").length}</span>
+            </span>
+          }>
             {layers.length === 0 ? <p className="text-sm text-muted">Nenhuma camada. Use as ferramentas acima para desenhar, escrever ou adicionar imagens.</p> : (
-              <div ref={listRef} className="relative max-h-72 space-y-1 overflow-y-auto" data-testid="editor-layers">
-                {visualLayers.map((l, vi) => {
+              <div ref={listRef} className="relative max-h-80 space-y-1 overflow-y-auto" data-testid="editor-layers">
+                {rows.map(({ l, depth }, vi) => {
                   const showLine = rowDrag?.active && rowDrag.over === vi && vi !== dragFromVis && vi !== dragFromVis + 1;
+                  const isGroup = l.kind === "group";
                   return (
                     <div key={l.id}>
-                      {showLine && <div className="h-0.5 rounded bg-brand" />}
+                      {showLine && <div className="h-0.5 rounded bg-brand" style={{ marginLeft: depth * 14 }} />}
                       <div data-row data-testid="layer-row" onPointerDown={(e) => onRowDown(e, l.id)} onDoubleClick={() => setRenaming(l.id)} onContextMenu={(e) => openMenu(e, l.id)}
                         className={`flex touch-none items-center gap-1 rounded-lg border px-1.5 py-1 text-sm select-none ${selIds.includes(l.id) ? "border-brand bg-brand/10" : "border-transparent hover:bg-surface-2"} ${rowDrag?.active && rowDrag.id === l.id ? "opacity-50" : ""}`}
-                        style={{ paddingLeft: l.clip ? 18 : undefined, cursor: rowDrag?.active ? "grabbing" : "grab" }}>
+                        style={{ paddingLeft: 6 + depth * 14 + (l.clip ? 12 : 0), cursor: rowDrag?.active ? "grabbing" : "grab" }}>
                         <GripVertical size={14} className="shrink-0 text-muted" />
+                        {isGroup && (
+                          <button type="button" aria-label={collapsed.has(l.id) ? "Abrir grupo" : "Fechar grupo"} className="p-0.5 text-muted hover:text-text"
+                            onClick={() => setCollapsed((s) => { const n = new Set(s); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n; })}>
+                            {collapsed.has(l.id) ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                          </button>
+                        )}
+                        {isGroup && <Folder size={14} className="shrink-0 text-brand" />}
                         {l.clip && <CornerDownRight size={13} className="shrink-0 text-brand" aria-label="Máscara de recorte" />}
                         <button type="button" aria-label={l.visible ? "Ocultar camada" : "Mostrar camada"} onClick={() => mutate((x) => ({ ...x, visible: !x.visible }), undefined, l.id)} className="p-1 text-muted hover:text-text">{l.visible ? <Eye size={14} /> : <EyeOff size={14} />}</button>
                         {renaming === l.id ? (
@@ -993,24 +1641,27 @@ export default function ImageEditor() {
                             onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== l.name) mutate((x) => ({ ...x, name: v }), undefined, l.id); setRenaming(null); }}
                             onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setRenaming(null); }} />
                         ) : <span className="min-w-0 flex-1 truncate" title="Duplo clique para renomear">{l.name}</span>}
-                        {l.mask && <span className="rounded bg-surface-2 px-1 text-[10px] text-muted" title="Tem máscara (borracha ou remoção de fundo)">máscara</span>}
-                        {l.name !== KIND_LABEL[l.kind] && <span className="text-[10px] text-muted">{KIND_LABEL[l.kind]}</span>}
+                        {hasFx(l) && <span className="rounded bg-surface-2 px-1 text-[10px] italic text-muted" title="Tem estilo de camada">fx</span>}
+                        {l.mask && <span className="rounded bg-surface-2 px-1 text-[10px] text-muted" title="Tem máscara (borracha, seleção ou remoção de fundo)">máscara</span>}
+                        {l.name !== KIND_LABEL[l.kind] && !isGroup && <span className="text-[10px] text-muted">{KIND_LABEL[l.kind]}</span>}
                         <button type="button" aria-label={l.locked ? "Destravar camada" : "Travar camada"} onClick={() => mutate((x) => ({ ...x, locked: !x.locked }), undefined, l.id)} className={`p-1 ${l.locked ? "text-warning" : "text-muted"} hover:text-text`}>{l.locked ? <Lock size={14} /> : <LockOpen size={14} />}</button>
                         <button type="button" aria-label="Excluir camada" onClick={() => removeLayers([l.id])} className="p-1 text-muted hover:text-danger"><Trash2 size={14} /></button>
                       </div>
                     </div>
                   );
                 })}
-                {rowDrag?.active && rowDrag.over === visualLayers.length && dragFromVis !== visualLayers.length - 1 && <div className="h-0.5 rounded bg-brand" />}
+                {rowDrag?.active && rowDrag.over === rows.length && dragFromVis !== rows.length - 1 && <div className="h-0.5 rounded bg-brand" />}
               </div>
             )}
-            <p className="mt-2 text-xs text-muted">Arraste as camadas para mudar a ordem (a de cima aparece na frente). Shift + clique seleciona várias.</p>
+            <p className="mt-2 text-xs text-muted">Arraste para mudar a ordem ou para dentro de um grupo. Shift + clique seleciona várias; Ctrl+G agrupa.</p>
           </Section>
 
           {selLayers.length > 1 && (
             <Section title={`${selLayers.length} camadas selecionadas`}>
               <AlignButtons align={align} />
               <div className="mt-3 flex flex-wrap gap-2">
+                <Button variant="secondary" size="sm" onClick={doGroup}><Group size={15} /> Agrupar</Button>
+                <Button variant="secondary" size="sm" onClick={mergeDown}><Layers size={15} /> Mesclar</Button>
                 <Button variant="secondary" size="sm" onClick={duplicate}><Copy size={15} /> Duplicar</Button>
                 <Button variant="secondary" size="sm" onClick={toggleLock}><Lock size={15} /> Travar/destravar</Button>
                 <Button variant="danger" size="sm" onClick={() => removeLayers()}><Trash2 size={15} /> Excluir</Button>
@@ -1018,9 +1669,23 @@ export default function ImageEditor() {
             </Section>
           )}
 
-          {selected && <Props key={selected.id} l={selected} patch={patch} textRef={textRef} duplicate={duplicate} remove={() => removeLayers()} align={align}
-            canClip={layers.findIndex((x) => x.id === selected.id) > 0} maskAction={maskAction}
-            bg={{ busy: !!bgJob, run: () => removeBackground(selected.id) }} />}
+          {selMask && (
+            <Section title="Seleção">
+              <div className="flex flex-wrap gap-2" data-testid="editor-selection-panel">
+                <Button variant="secondary" size="sm" onClick={eraseSelection} disabled={!leaf} title="Delete">Apagar na camada</Button>
+                <Button variant="secondary" size="sm" onClick={maskFromSelection} disabled={!leaf}>Máscara da seleção</Button>
+                <Button variant="secondary" size="sm" onClick={() => layerViaCopy(false)} disabled={!leaf} title="Ctrl+J">Nova camada (cópia)</Button>
+                <Button variant="secondary" size="sm" onClick={() => fillSelection(color)} title="Alt+Backspace">Preencher</Button>
+                <Button variant="secondary" size="sm" onClick={() => strokeSelection(Math.max(1, Math.round(brushSize / 3)))}>Traçar</Button>
+                <Button variant="secondary" size="sm" onClick={cropToSelection}><Crop size={15} /> Cortar</Button>
+                <Button variant="ghost" size="sm" onClick={invertSelection}>Inverter</Button>
+                <Button variant="ghost" size="sm" onClick={deselect}>Desmarcar</Button>
+              </div>
+            </Section>
+          )}
+
+          {selected && <Props key={selected.id} l={selected} patch={patch} textRef={textRef} canClip={canClipSel}
+            act={{ duplicate, remove: () => removeLayers(), align, maskAction, bg: { busy: !!bgJob, run: () => removeBackground(selected.id) }, rasterize: () => doRasterize(), ungroup: () => doUngroup(), flip: flipLayer }} />}
 
           <Section title="Documento">
             <div className="grid grid-cols-4 gap-2">
@@ -1029,7 +1694,7 @@ export default function ImageEditor() {
               <Button variant="secondary" size="sm" onClick={() => flip(true)} title="Espelhar" aria-label="Espelhar tudo"><FlipHorizontal2 size={16} /></Button>
               <Button variant="secondary" size="sm" onClick={() => flip(false)} title="Inverter" aria-label="Inverter tudo"><FlipVertical2 size={16} /></Button>
             </div>
-            <Button variant={crop ? "primary" : "secondary"} size="sm" className="mt-2 w-full" onClick={startCrop}><Crop size={16} /> Recortar</Button>
+            <Button variant={crop ? "primary" : "secondary"} size="sm" className="mt-2 w-full" onClick={() => startCrop()}><Crop size={16} /> Recortar</Button>
             {crop && (
               <div className="mt-3 space-y-3">
                 <Segmented value={ratio} onChange={changeRatio} ariaLabel="Proporção do recorte"
@@ -1051,29 +1716,31 @@ export default function ImageEditor() {
               <div className="pb-2"><Checkbox checked={!doc.bg} onChange={(t) => commit({ ...doc, bg: t ? null : "#ffffff" })} label="Transparente" /></div>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <Button variant="secondary" size="sm" onClick={saveProject} data-testid="editor-save-project" title="Salva camadas, máscaras e textos para continuar depois"><Save size={16} /> Salvar projeto</Button>
+              <Button variant="secondary" size="sm" onClick={saveProject} data-testid="editor-save-project" title="Salva camadas, grupos, máscaras, efeitos e textos para continuar depois"><Save size={16} /> Salvar projeto</Button>
               <Button variant="secondary" size="sm" onClick={() => projRef.current?.click()}><FolderOpen size={16} /> Abrir projeto</Button>
             </div>
             <Button variant="ghost" size="sm" className="mt-2 w-full" onClick={() => fileRef.current?.click()}><ImagePlus size={16} /> Abrir outra imagem</Button>
           </Section>
 
-          <Section title="Exportar">
-            <div className="space-y-3">
-              <input className="field" value={name} onChange={(e) => setName(e.target.value)} aria-label="Nome do arquivo" />
-              <Segmented value={fmt} onChange={setFmt} options={[{ value: "png", label: "PNG" }, { value: "jpg", label: "JPG" }, { value: "webp", label: "WebP" }]} />
-              {fmt !== "png" && <Field label="Qualidade" htmlFor="ed-q"><Range id="ed-q" value={quality} onChange={setQuality} min={40} max={100} format={(v) => `${v}%`} /></Field>}
-              <Button className="w-full" onClick={save} data-testid="editor-save"><Download size={16} /> Baixar imagem</Button>
-              {estimate !== null && <p className="text-xs text-muted">Tamanho estimado: {formatBytes(estimate)}{fmt === "jpg" && !doc.bg ? " · JPG não tem transparência: o fundo sai branco" : ""}</p>}
-            </div>
-          </Section>
+          <div ref={exportRef}>
+            <Section title="Exportar">
+              <div className="space-y-3">
+                <input className="field" value={name} onChange={(e) => setName(e.target.value)} aria-label="Nome do arquivo" />
+                <Segmented value={fmt} onChange={setFmt} options={[{ value: "png", label: "PNG" }, { value: "jpg", label: "JPG" }, { value: "webp", label: "WebP" }]} />
+                {fmt !== "png" && <Field label="Qualidade" htmlFor="ed-q"><Range id="ed-q" value={quality} onChange={setQuality} min={40} max={100} format={(v) => `${v}%`} /></Field>}
+                <Button className="w-full" onClick={save} data-testid="editor-save"><Download size={16} /> Baixar imagem</Button>
+                {estimate !== null && <p className="text-xs text-muted">Tamanho estimado: {formatBytes(estimate)}{fmt === "jpg" && !doc.bg ? " · JPG não tem transparência: o fundo sai branco" : ""}</p>}
+              </div>
+            </Section>
+          </div>
         </div>
       </div>
 
       {/* Menu do botão direito */}
       {menu && (
         <div role="menu" data-testid="editor-menu" onPointerDown={(e) => e.stopPropagation()}
-          className="fixed z-50 min-w-52 rounded-xl border border-border bg-surface p-1 text-sm shadow-xl"
-          style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - 380) }}>
+          className="fixed z-50 min-w-56 rounded-xl border border-border bg-surface p-1 text-sm shadow-xl"
+          style={{ left: Math.min(menu.x, window.innerWidth - 250), top: Math.max(8, Math.min(menu.y, window.innerHeight - 470)) }}>
           {selLayers.length > 0 && (
             <>
               <MenuItem icon={<ArrowUpToLine size={15} />} label="Trazer para a frente" keys="Ctrl+Shift+]" onClick={() => { reorder("front"); setMenu(null); }} />
@@ -1081,15 +1748,28 @@ export default function ImageEditor() {
               <MenuItem icon={<ChevronDown size={15} />} label="Recuar" keys="Ctrl+[" onClick={() => { reorder("down"); setMenu(null); }} />
               <MenuItem icon={<ArrowDownToLine size={15} />} label="Enviar para trás" keys="Ctrl+Shift+[" onClick={() => { reorder("back"); setMenu(null); }} />
               <div className="my-1 h-px bg-border" />
-              <MenuItem icon={<Copy size={15} />} label="Duplicar" keys="Ctrl+D" onClick={() => { duplicate(); setMenu(null); }} />
+              <MenuItem icon={<Group size={15} />} label="Agrupar" keys="Ctrl+G" onClick={() => { doGroup(); setMenu(null); }} />
+              {selected?.kind === "group" && <MenuItem icon={<Ungroup size={15} />} label="Desagrupar" keys="Ctrl+Shift+G" onClick={() => { doUngroup(); setMenu(null); }} />}
+              <MenuItem icon={<Copy size={15} />} label="Duplicar" keys="Ctrl+J" onClick={() => { duplicate(); setMenu(null); }} />
               <MenuItem icon={<Copy size={15} />} label="Copiar" keys="Ctrl+C" onClick={() => { copy(); setMenu(null); }} />
               <MenuItem icon={<Scissors size={15} />} label="Recortar" keys="Ctrl+X" onClick={() => { copy(); removeLayers(); setMenu(null); }} />
             </>
           )}
-          {clipRef.current.length > 0 && <MenuItem icon={<ClipboardPaste size={15} />} label="Colar" keys="Ctrl+V" onClick={() => { paste(); setMenu(null); }} />}
+          {clipRef.current.tops.length > 0 && <MenuItem icon={<ClipboardPaste size={15} />} label="Colar" keys="Ctrl+V" onClick={() => { paste(); setMenu(null); }} />}
+          {selMask && (
+            <>
+              <div className="my-1 h-px bg-border" />
+              <MenuItem label="Camada via cópia" keys="Ctrl+J" disabled={!leaf} onClick={() => { layerViaCopy(false); setMenu(null); }} />
+              <MenuItem label="Preencher seleção" keys="Alt+Backspace" onClick={() => { fillSelection(color); setMenu(null); }} />
+              <MenuItem label="Desmarcar" keys="Ctrl+D" onClick={() => { deselect(); setMenu(null); }} />
+            </>
+          )}
           {selLayers.length > 0 && (
             <>
+              <div className="my-1 h-px bg-border" />
               <MenuItem icon={selLayers.every((l) => l.locked) ? <LockOpen size={15} /> : <Lock size={15} />} label={selLayers.every((l) => l.locked) ? "Destravar" : "Travar"} onClick={() => { toggleLock(); setMenu(null); }} />
+              {selected && selected.kind !== "image" && <MenuItem icon={<Layers size={15} />} label={selected.kind === "group" ? "Mesclar grupo" : "Rasterizar"} onClick={() => { doRasterize(); setMenu(null); }} />}
+              <MenuItem icon={<Layers size={15} />} label={selIds.length > 1 ? "Mesclar camadas" : "Mesclar para baixo"} keys="Ctrl+E" onClick={() => { mergeDown(); setMenu(null); }} />
               {selected?.kind === "image" && <MenuItem icon={<Wand2 size={15} />} label="Remover fundo" disabled={!!bgJob} onClick={() => { setMenu(null); void removeBackground(selected.id); }} />}
               <div className="my-1 h-px bg-border" />
               <MenuItem icon={<Trash2 size={15} />} label="Excluir" keys="Delete" danger onClick={() => { removeLayers(); setMenu(null); }} />
@@ -1098,196 +1778,5 @@ export default function ImageEditor() {
         </div>
       )}
     </>
-  );
-}
-
-function MenuItem({ icon, label, keys, onClick, danger, disabled }: { icon: ReactNode; label: string; keys?: string; onClick: () => void; danger?: boolean; disabled?: boolean }) {
-  return (
-    <button type="button" role="menuitem" onClick={onClick} disabled={disabled}
-      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-surface-2 disabled:opacity-40 ${danger ? "text-danger" : ""}`}>
-      <span className="text-muted">{icon}</span><span className="flex-1">{label}</span>{keys && <span className="text-xs text-muted">{keys}</span>}
-    </button>
-  );
-}
-
-function AlignButtons({ align }: { align: (how: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom") => void }) {
-  const items = [
-    { how: "left", label: "Alinhar à esquerda", icon: <AlignStartVertical size={16} /> },
-    { how: "hcenter", label: "Centralizar na horizontal", icon: <AlignCenterVertical size={16} /> },
-    { how: "right", label: "Alinhar à direita", icon: <AlignEndVertical size={16} /> },
-    { how: "top", label: "Alinhar ao topo", icon: <AlignStartHorizontal size={16} /> },
-    { how: "vcenter", label: "Centralizar na vertical", icon: <AlignCenterHorizontal size={16} /> },
-    { how: "bottom", label: "Alinhar à base", icon: <AlignEndHorizontal size={16} /> },
-  ] as const;
-  return (
-    <div className="grid grid-cols-6 gap-1">
-      {items.map((it) => (
-        <Button key={it.how} variant="secondary" size="sm" onClick={() => align(it.how)} title={it.label} aria-label={it.label}>{it.icon}</Button>
-      ))}
-    </div>
-  );
-}
-
-// ── Painel de propriedades da camada selecionada ─────────────────────────────
-function ColorRow({ label, on, color, onToggle, onColor, id, children }: { label: string; on: boolean; color: string; onToggle: (v: boolean) => void; onColor: (c: string) => void; id: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <div className="w-32"><Checkbox checked={on} onChange={onToggle} label={label} /></div>
-      <input id={id} aria-label={`Cor ${label.toLowerCase()}`} type="color" value={color} onChange={(e) => onColor(e.target.value)} className={`h-8 w-12 rounded border border-border ${on ? "" : "opacity-40"}`} />
-      {children}
-    </div>
-  );
-}
-
-function Props({ l, patch, textRef, duplicate, remove, canClip, align, maskAction, bg }: {
-  l: Layer; patch: (p: Partial<Layer>, key?: string) => void; textRef: React.RefObject<HTMLTextAreaElement | null>; duplicate: () => void; remove: () => void; canClip: boolean;
-  align: (how: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom") => void; maskAction: (how: "invert" | "clear" | "bake") => void;
-  bg: { busy: boolean; run: () => void };
-}) {
-  const num = (v: number) => Math.round(v * 10) / 10;
-  const isLine = l.kind === "line" || l.kind === "arrow" || l.kind === "brush";
-  return (
-    <Section title={`Propriedades · ${KIND_LABEL[l.kind]}`}>
-      <div className="space-y-4">
-        {l.kind === "text" && (
-          <div className="space-y-3">
-            <textarea ref={textRef} rows={2} className="field resize-y" value={l.text} aria-label="Texto" data-testid="editor-text" onChange={(e) => patch({ text: e.target.value } as Partial<Layer>, "text")} />
-            <div className="grid grid-cols-[1fr_90px] gap-3">
-              <Field label="Fonte" htmlFor="ed-font"><Select id="ed-font" value={l.font} onChange={(font) => patch({ font } as Partial<Layer>)} options={FONTS} /></Field>
-              <Field label="Tamanho" htmlFor="ed-size"><NumberInput id="ed-size" value={l.size} onChange={(size) => size >= 4 && patch({ size } as Partial<Layer>, "size")} min={4} max={2000} /></Field>
-            </div>
-            <div className="flex flex-wrap items-center gap-4">
-              <Checkbox checked={l.bold} onChange={(bold) => patch({ bold } as Partial<Layer>)} label="Negrito" />
-              <Checkbox checked={l.italic} onChange={(italic) => patch({ italic } as Partial<Layer>)} label="Itálico" />
-              <Segmented value={l.align} onChange={(align) => patch({ align } as Partial<Layer>)} ariaLabel="Alinhamento"
-                options={[{ value: "left", label: "Esq." }, { value: "center", label: "Centro" }, { value: "right", label: "Dir." }]} />
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="X" htmlFor="pp-x"><NumberInput id="pp-x" value={num(l.x)} onChange={(x) => patch({ x }, "x")} /></Field>
-          <Field label="Y" htmlFor="pp-y"><NumberInput id="pp-y" value={num(l.y)} onChange={(y) => patch({ y }, "y")} /></Field>
-          {l.kind !== "text" && <Field label="Largura" htmlFor="pp-w"><NumberInput id="pp-w" value={num(l.w)} min={1} onChange={(w) => w >= 1 && patch({ w }, "w")} /></Field>}
-          {l.kind !== "text" && <Field label="Altura" htmlFor="pp-h"><NumberInput id="pp-h" value={num(l.h)} min={isLine ? 0 : 1} onChange={(h) => h >= (isLine ? 0 : 1) && patch({ h }, "h")} /></Field>}
-          <Field label="Rotação (°)" htmlFor="pp-r"><NumberInput id="pp-r" value={l.rotation} min={-180} max={180} onChange={(rotation) => patch({ rotation: norm(rotation) }, "rot")} /></Field>
-          <Field label="Opacidade" htmlFor="pp-o"><Range id="pp-o" value={l.opacity} min={0} max={100} format={(v) => `${v}%`} onChange={(opacity) => patch({ opacity }, "op")} /></Field>
-        </div>
-
-        <div className="space-y-2.5 border-t border-border pt-4">
-          {!isLine && l.kind !== "image" && (
-            <ColorRow id="pp-fill" label="Preenchimento" on={l.fillOn} color={l.fill} onToggle={(fillOn) => patch({ fillOn })} onColor={(fill) => patch({ fill, fillOn: true }, "fill")} />
-          )}
-          <ColorRow id="pp-stroke" label={l.kind === "brush" ? "Cor do traço" : isLine ? "Cor da linha" : l.kind === "text" ? "Contorno" : "Borda"} on={isLine ? true : l.strokeOn} color={l.stroke}
-            onToggle={(strokeOn) => !isLine && patch({ strokeOn })} onColor={(stroke) => patch(isLine ? { stroke } : { stroke, strokeOn: true }, "stroke")}>
-            <div className="w-24"><NumberInput id="pp-sw" value={l.strokeW} min={0} max={500} suffix="px" onChange={(strokeW) => strokeW >= 0 && patch({ strokeW }, "sw")} /></div>
-          </ColorRow>
-          {l.kind === "rect" && <Field label="Cantos arredondados" htmlFor="pp-rad"><Range id="pp-rad" value={l.radius} min={0} max={Math.round(Math.min(l.w, l.h) / 2)} format={(v) => `${v}px`} onChange={(radius) => patch({ radius } as Partial<Layer>, "rad")} /></Field>}
-        </div>
-
-        {l.kind === "image" && (
-          <div className="space-y-2 border-t border-border pt-4" data-testid="editor-bgremove">
-            <p className="text-sm font-medium">Remover fundo (IA no seu navegador)</p>
-            <Button variant="secondary" size="sm" className="w-full" onClick={bg.run} disabled={bg.busy}><Wand2 size={15} /> {bg.busy ? "Processando…" : "Remover fundo"}</Button>
-            <p className="text-xs text-muted">A imagem não sai do seu computador. O modelo (cerca de 7 MB) é baixado uma vez e fica guardado no navegador. Depois, ajuste as bordas com a borracha (E).</p>
-          </div>
-        )}
-
-        {l.mask && (
-          <div className="space-y-2 border-t border-border pt-4" data-testid="editor-mask">
-            <p className="text-sm font-medium">Máscara da camada</p>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" onClick={() => maskAction("invert")}>Inverter</Button>
-              {l.kind === "image" && <Button variant="secondary" size="sm" onClick={() => maskAction("bake")} title="Aplica a máscara de vez na imagem">Aplicar</Button>}
-              <Button variant="ghost" size="sm" onClick={() => maskAction("clear")}>Remover máscara</Button>
-            </div>
-          </div>
-        )}
-
-        {l.kind === "image" && (
-          <div className="space-y-2 border-t border-border pt-4">
-            {ADJ.map((a) => (
-              <Field key={a.key} label={a.label} htmlFor={`ed-${a.key}`}>
-                <Range id={`ed-${a.key}`} value={l.adj[a.key]} min={a.min} max={a.max} format={(v) => `${v}${a.unit}`}
-                  onChange={(v) => patch({ adj: { ...l.adj, [a.key]: v } } as Partial<Layer>, `adj-${a.key}`)} />
-              </Field>
-            ))}
-            <Button variant="ghost" size="sm" onClick={() => patch({ adj: { ...DEFAULT_ADJ } } as Partial<Layer>)}>Zerar ajustes</Button>
-          </div>
-        )}
-
-        <div className="border-t border-border pt-4"><AlignButtons align={align} /><p className="mt-1 text-xs text-muted">Alinhar ao documento</p></div>
-
-        <div className="space-y-2 border-t border-border pt-4">
-          <Checkbox checked={l.clip} onChange={(clip) => patch({ clip })} disabled={!canClip}
-            label={<span>Máscara de recorte <span className="text-muted">(aparece só dentro da camada de baixo)</span></span>} />
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={() => patch({ flipX: !l.flipX })} title="Espelhar camada" aria-label="Espelhar camada"><FlipHorizontal2 size={15} /></Button>
-            <Button variant="secondary" size="sm" onClick={() => patch({ flipY: !l.flipY })} title="Inverter camada" aria-label="Inverter camada"><FlipVertical2 size={15} /></Button>
-            <Button variant="secondary" size="sm" onClick={duplicate} title="Duplicar (Ctrl+D)"><Copy size={15} /> Duplicar</Button>
-            <Button variant="danger" size="sm" onClick={remove} title="Excluir (Delete)"><Trash2 size={15} /> Excluir</Button>
-          </div>
-        </div>
-      </div>
-    </Section>
-  );
-}
-
-// ── Réguas ───────────────────────────────────────────────────────────────────
-function RulerBar({ axis, zoom, paperRef, stageRef, cursor, deps, onDown }: {
-  axis: "h" | "v"; zoom: number; paperRef: React.RefObject<HTMLDivElement | null>; stageRef: React.RefObject<HTMLDivElement | null>;
-  cursor: number | null; deps: unknown[]; onDown: (e: RPE<HTMLCanvasElement>) => void;
-}) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const draw = useCallback(() => {
-    const c = ref.current, paper = paperRef.current;
-    if (!c || !paper) return;
-    const dpr = window.devicePixelRatio || 1;
-    const r = c.getBoundingClientRect();
-    const len = axis === "h" ? r.width : r.height;
-    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
-    const x = c.getContext("2d")!;
-    x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const css = getComputedStyle(c);
-    x.fillStyle = css.getPropertyValue("--surface").trim() || "#111"; x.fillRect(0, 0, r.width, r.height);
-    const pr = paper.getBoundingClientRect();
-    const origin = axis === "h" ? pr.left - r.left : pr.top - r.top;
-    const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
-    const step = steps.find((s) => s * zoom >= 60) ?? 10000;
-    const minor = step / (String(step).startsWith("25") ? 5 : String(step).startsWith("2") ? 4 : 5);
-    x.strokeStyle = css.getPropertyValue("--muted").trim() || "#888"; x.fillStyle = x.strokeStyle;
-    x.font = "10px system-ui, sans-serif"; x.lineWidth = 1;
-    const first = Math.floor(-origin / zoom / minor) * minor, last = (len - origin) / zoom;
-    x.beginPath();
-    for (let v = first; v <= last; v += minor) {
-      const pos = Math.round(origin + v * zoom) + 0.5;
-      const major = Math.abs(v / step - Math.round(v / step)) < 1e-6;
-      const t = major ? RULER : RULER * 0.3;
-      if (axis === "h") { x.moveTo(pos, RULER); x.lineTo(pos, RULER - t); } else { x.moveTo(RULER, pos); x.lineTo(RULER - t, pos); }
-      if (major) {
-        const label = String(Math.round(v));
-        if (axis === "h") x.fillText(label, pos + 3, 10);
-        else { x.save(); x.translate(10, pos + 3); x.rotate(-Math.PI / 2); x.fillText(label, -x.measureText(label).width, 0); x.restore(); }
-      }
-    }
-    x.stroke();
-    if (cursor !== null) {
-      const pos = Math.round(origin + cursor * zoom) + 0.5;
-      x.strokeStyle = css.getPropertyValue("--brand").trim() || "#2ee6a6"; x.beginPath();
-      if (axis === "h") { x.moveTo(pos, 0); x.lineTo(pos, RULER); } else { x.moveTo(0, pos); x.lineTo(RULER, pos); }
-      x.stroke();
-    }
-  }, [axis, zoom, paperRef, cursor]);
-  useLayoutEffect(() => { draw(); }); // a cada renderização (zoom, cursor, guias)
-  useEffect(() => {
-    const st = stageRef.current;
-    const ro = new ResizeObserver(draw);
-    if (ref.current) ro.observe(ref.current);
-    st?.addEventListener("scroll", draw);
-    return () => { ro.disconnect(); st?.removeEventListener("scroll", draw); };
-  }, [draw, stageRef, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <canvas ref={ref} onPointerDown={onDown} title="Arraste para criar uma guia" aria-label={axis === "h" ? "Régua horizontal" : "Régua vertical"}
-      className={`block h-full w-full ${axis === "h" ? "cursor-s-resize border-b" : "cursor-e-resize border-r"} border-border`} />
   );
 }
