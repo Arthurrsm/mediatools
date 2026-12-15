@@ -265,8 +265,8 @@ export const tools: ToolDef[] = [
   {
     id: "image-editor", route: "/image/editor", category: "image",
     title: "Editor de imagens", short: "Editar imagem",
-    description: "Editor em camadas: formas (retângulo, elipse, linha e seta) com preenchimento e borda, textos, imagens, máscaras de recorte, réguas e guias, ajustes de cor, recorte, girar e espelhar. Exporta PNG, JPG ou WebP, com desfazer e refazer.",
-    keywords: ["editor", "editar", "camadas", "formas", "retângulo", "máscara", "régua", "recortar", "girar", "texto", "brilho", "contraste", "filtro", "imagem", "foto"],
+    description: "Editor em camadas: pincel, borracha não destrutiva, conta-gotas, formas com preenchimento e borda, textos, imagens, remoção de fundo com IA local, máscaras, réguas e guias, seleção múltipla e alinhamento, ajustes de cor e projetos salvos. Exporta PNG, JPG ou WebP.",
+    keywords: ["editor", "editar", "camadas", "formas", "retângulo", "máscara", "régua", "recortar", "girar", "texto", "brilho", "contraste", "filtro", "imagem", "foto", "pincel", "desenhar", "borracha", "remover fundo", "fundo transparente", "conta-gotas"],
     icon: "editor", viability: "full", engine: "Canvas (local)", popular: true,
     related: ["video-extract-frames", "image-thumbnail", "image-compressor"],
   },

@@ -148,6 +148,49 @@ const cases = [
     ),
     exportBtn: "[data-testid=editor-save]", count: 1,
     check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "mjpeg" && v.width === 480 && v.height === 480, `${v.codec_name} ${v.width}x${v.height}`); } },
+  { route: "/image/editor", name: "pincel, borracha (máscara), conta-gotas, Ctrl+A, copiar/colar, menu → PNG com transparência", files: ["image.png"], waitInfo: false, noRun: true, wait: "[data-testid=editor-canvas]",
+    setup: steps(
+      async (p) => { await p.waitForFunction(() => document.querySelector("[data-testid=editor-dims]")?.textContent?.startsWith("800 × 600")); },
+      async (p) => {
+        const cv = p.locator("[data-testid=editor-canvas]");
+        await cv.scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+        // a barra de opções do pincel/borracha muda a posição do canvas: mede de novo a cada ação
+        const at = async (x, y) => { const b = await cv.boundingBox(), k = b.width / 800; return [b.x + x * k, b.y + y * k]; };
+        const drag = async (pts) => { await p.mouse.move(...(await at(...pts[0]))); await p.mouse.down(); for (const pt of pts.slice(1)) await p.mouse.move(...(await at(...pt)), { steps: 8 }); await p.mouse.up(); };
+        const px = async (x, y) => { await p.waitForTimeout(150); return p.evaluate(([x, y]) => Array.from(document.querySelector("[data-testid=editor-canvas]").getContext("2d").getImageData(x, y, 1, 1).data), [x, y]); };
+        const rows = () => p.locator("[data-testid=layer-row]").count();
+        // Pincel: cada traço vira uma camada com a cor atual
+        await p.getByRole("button", { name: "Pincel", exact: true }).click();
+        await drag([[100, 100], [300, 120]]);
+        assert(await rows() === 2, "traço vira camada");
+        const c = await px(200, 110); assert(c[2] > 200 && c[0] < 100, `cor do pincel ${c}`);
+        // Conta-gotas pega a cor do traço
+        await p.getByRole("button", { name: "Conta-gotas", exact: true }).click();
+        await p.mouse.click(...(await at(200, 110)));
+        assert((await p.getByTestId("editor-color").inputValue()) === "#3b82f6", "conta-gotas");
+        // Borracha no fundo (travado): vira máscara, a exportação fica transparente
+        await p.getByRole("button", { name: "Borracha (máscara da camada)", exact: true }).click();
+        await drag([[500, 400], [700, 400]]);
+        assert((await px(600, 400))[3] === 0, "borracha apagou o fundo");
+        await p.getByRole("button", { name: "Desfazer" }).click();
+        assert((await px(600, 400))[3] === 255, "desfazer borracha");
+        await p.getByRole("button", { name: "Refazer" }).click();
+        // Seleção múltipla, copiar e colar
+        await p.getByRole("button", { name: "Selecionar e mover", exact: true }).click();
+        await p.keyboard.press("Control+a");
+        await p.waitForSelector("[data-testid=editor-selection]"); // o fundo travado fica de fora
+        await p.keyboard.press("Control+c"); await p.keyboard.press("Control+v");
+        assert(await rows() === 3, "colou a camada do traço");
+        // Menu do botão direito: excluir
+        await p.keyboard.press("Escape");
+        await p.mouse.click(...(await at(200, 110)), { button: "right" });
+        await p.waitForSelector("[data-testid=editor-menu]");
+        await p.getByRole("menuitem", { name: "Excluir" }).click();
+        assert(await rows() === 2, "excluiu pelo menu");
+      },
+    ),
+    exportBtn: "[data-testid=editor-save]", count: 1,
+    check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "png" && v.width === 800 && /a/.test(v.pix_fmt), `${v.codec_name} ${v.pix_fmt}`); } },
   { route: "/image/thumbnail", name: "exportar", files: [], waitInfo: false, noRun: true, exportBtn: "[data-testid=export]", count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 1280 && v.height === 720, "1280x720"); } },
   { route: "/media/analyzer", name: "análise", files: ["with_subs.mkv"], waitInfo: false, noRun: true, wait: "[data-testid=analysis]", after: async (p) => { const t = await p.textContent("main"); assert(t.includes("h264") && t.includes("Legenda") && t.includes("640 × 360"), "dados"); }, count: 0 },
   // Links (servidor de fixtures local)
