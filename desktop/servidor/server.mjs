@@ -22,7 +22,7 @@ const ffmpegLocation = existsSync(localBin("ffmpeg")) ? ["--ffmpeg-location", jo
 // No Windows, usa os certificados do sistema em vez da lista embutida no yt-dlp.exe:
 // resolve CERTIFICATE_VERIFY_FAILED com antivírus que inspecionam HTTPS ou proxies de rede,
 // sem desligar a verificação de segurança.
-const certArgs = isWin && process.env.RECORTADOR_CERTIFI !== "1" ? ["--compat-options", "no-certifi"] : [];
+const certArgs = isWin && process.env.MEDIATOOLS_CERTIFI !== "1" ? ["--compat-options", "no-certifi"] : [];
 // O YouTube exige um runtime JavaScript para liberar os formatos (yt-dlp-ejs). Usa o próprio Node
 // que está rodando este servidor; se o Deno estiver instalado, o yt-dlp também o usa.
 const jsArgs = ["--js-runtimes", `node:${process.execPath}`];
