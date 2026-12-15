@@ -212,3 +212,7 @@ Para ajustar a identidade:
 - **Codificadores:** o núcleo FFmpeg.wasm tem falhas em VP9, libopus, mjpeg e x265 e não inclui AV1. A plataforma usa VP8 + Opus nativo no WebM, Canvas para JPG e AVIF apenas quando o navegador o codifica (detalhes em `docs/PLANEJAMENTO.md`).
 - **Tamanho:** arquivos muito grandes dependem da memória do aparelho (limites em `src/config/limits.ts`). Em celulares o teto é menor.
 - **Rate limit** em memória: vale por instância serverless. É suficiente contra abuso casual, mas não é global.
+
+## Licença
+
+O código do MediaTools é distribuído sob a [licença MIT](LICENSE). O app para Windows inclui o yt-dlp (Unlicense) e o FFmpeg (GPL), que têm licenças próprias: veja [desktop/README.md](desktop/README.md#componentes-de-terceiros).
