@@ -1,6 +1,7 @@
 // MediaTools (aplicativo do Windows): abre o site MediaTools numa janela própria, servido por um
 // servidor local (só em 127.0.0.1) que usa o yt-dlp e o FFmpeg que vêm junto com o programa.
-const { app, BrowserWindow, Menu, shell, dialog } = require("electron");
+const { app, BrowserWindow, Menu, shell, dialog, net: enet } = require("electron");
+const updater = require("./updater.cjs");
 const { spawn, execFile } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
@@ -137,6 +138,87 @@ function updateYtdlp(manual = false) {
   });
 }
 
+// ── Atualização do aplicativo ────────────────────────────────────────────────
+// MT_UPDATE_TEST e MT_FAKE_VERSION: só para testar a atualização fora do Windows instalado.
+const currentVersion = () => (process.env.MT_UPDATE_TEST && process.env.MT_FAKE_VERSION) || app.getVersion();
+let updating = false;
+const settingsFile = () => path.join(app.getPath("userData"), "atualizacao.json");
+const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), "utf8")); } catch { return {}; } };
+const writeSettings = (v) => { try { fs.writeFileSync(settingsFile(), JSON.stringify({ ...readSettings(), ...v })); } catch { /* ignora */ } };
+
+/** Aviso de progresso dentro da janela (canto inferior direito). */
+function banner(text) {
+  if (!win) return;
+  const js = `(() => { let d = document.getElementById("mt-update-banner");
+    if (${JSON.stringify(text)} === null) { d?.remove(); return; }
+    if (!d) { d = document.createElement("div"); d.id = "mt-update-banner";
+      d.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:2147483647;padding:12px 16px;border-radius:12px;background:#111827;color:#e5e7eb;border:1px solid #2ee6a6;font:14px system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.4);max-width:360px";
+      document.body.appendChild(d); }
+    d.textContent = ${JSON.stringify(text)}; })()`;
+  win.webContents.executeJavaScript(js).catch(() => {});
+}
+
+/** Procura uma versão nova. manual = true quando o usuário pediu pelo menu (avisa também se não houver). */
+async function checkForUpdates(manual = false) {
+  if (updating || !app.isPackaged && !process.env.MT_UPDATE_TEST) return;
+  writeSettings({ lastCheck: Date.now() });
+  let info;
+  try {
+    info = await updater.findLatest(enet.fetch, currentVersion());
+  } catch (e) {
+    log("[atualização] falha ao procurar:", e.message);
+    if (manual && win) dialog.showMessageBox(win, { type: "warning", title: "Atualizações", message: "Não foi possível procurar atualizações agora.", detail: `Verifique a internet e tente de novo.\n\n${e.message}` });
+    return;
+  }
+  if (!info) {
+    log("[atualização] nenhuma versão nova");
+    if (manual && win) dialog.showMessageBox(win, { type: "info", title: "Atualizações", message: `Você já está com a versão mais recente (${app.getVersion()}).` });
+    return;
+  }
+  log("[atualização] nova versão", info.version);
+  if (!manual && readSettings().skip === info.version) return;
+  if (!win) return;
+  const { response } = await dialog.showMessageBox(win, {
+    type: "info", title: "Atualização disponível",
+    message: `O MediaTools ${info.version} está disponível (você tem o ${currentVersion()}).`,
+    detail: `${updater.summarize(info.notes)}\n\nA atualização é baixada e instalada pelo próprio programa (cerca de ${Math.round((info.size || 0) / 1048576)} MB). O MediaTools fecha e abre de novo sozinho, em poucos segundos.`,
+    buttons: ["Atualizar agora", "Mais tarde", "Pular esta versão", "Ver as novidades"],
+    defaultId: 0, cancelId: 1, noLink: true,
+  });
+  if (response === 2) { writeSettings({ skip: info.version }); return; }
+  if (response === 3) { shell.openExternal(info.page); return; }
+  if (response !== 0) return;
+  await installUpdate(info);
+}
+
+async function installUpdate(info) {
+  updating = true;
+  try {
+    let shown = -1;
+    banner(`Baixando o MediaTools ${info.version}… 0%`);
+    const file = await updater.download(enet.fetch, info, app.getPath("temp"), (frac) => {
+      win?.setProgressBar(frac < 0 ? 2 : frac);
+      const pct = Math.floor(Math.max(0, frac) * 100);
+      if (pct !== shown) { shown = pct; banner(`Baixando o MediaTools ${info.version}… ${pct}%`); }
+    });
+    win?.setProgressBar(-1);
+    banner(`Instalando o MediaTools ${info.version}… o programa vai fechar e abrir de novo.`);
+    log("[atualização] instalando", file);
+    // /S = silencioso; o instalador fecha o programa, troca os arquivos e abre a versão nova.
+    // A pasta de instalação vem do registro (gravada na instalação anterior).
+    const child = spawn(file, ["/S"], { detached: true, stdio: "ignore" });
+    await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+    child.unref();
+    setTimeout(() => app.quit(), 800);
+  } catch (e) {
+    updating = false;
+    win?.setProgressBar(-1);
+    banner(null);
+    log("[atualização] falhou:", e.message);
+    if (win) dialog.showMessageBox(win, { type: "error", title: "Atualização", message: "Não foi possível atualizar o MediaTools.", detail: `${e.message}\n\nVocê pode tentar de novo pelo menu Ajuda → Procurar atualizações, ou baixar o instalador na página das versões.` });
+  }
+}
+
 function buildMenu() {
   const home = () => win?.loadURL(`http://127.0.0.1:${port}/`);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -154,6 +236,7 @@ function buildMenu() {
       { role: "togglefullscreen", label: "Tela cheia" },
     ] },
     { label: "Ajuda", submenu: [
+      { label: "Procurar atualizações do MediaTools…", click: () => checkForUpdates(true) },
       { label: "Atualizar o yt-dlp agora", click: () => updateYtdlp(true) },
       { label: "Abrir pasta de registros", click: () => shell.openPath(app.getPath("logs")) },
       { type: "separator" },
@@ -218,6 +301,9 @@ async function start() {
     await waitReady();
     win?.loadURL(`http://127.0.0.1:${port}/`);
     setTimeout(() => updateYtdlp(false), 8000);
+    // Procura atualizações do programa ao abrir e a cada 6 horas
+    setTimeout(() => checkForUpdates(false), 12000);
+    setInterval(() => checkForUpdates(false), 6 * 3600 * 1000);
   } catch (e) {
     log("falha ao iniciar:", e.message);
     dialog.showErrorBox("MediaTools", `Não foi possível iniciar o MediaTools.\n\n${e.message}\n\nVeja o registro em: ${app.getPath("logs")}`);

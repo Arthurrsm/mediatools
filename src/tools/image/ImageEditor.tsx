@@ -10,7 +10,8 @@ import { FileDropzone } from "@/components/tool/FileDropzone";
 import { Section } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Checkbox, Field, NumberInput, Range, Segmented, Select } from "@/components/ui/Fields";
-import { decodeImage, encodeImage, imageExt } from "@/lib/image/codec";
+import { decodeImage, encodeImage, imageExt, type ImageFormat } from "@/lib/image/codec";
+import { exportPDF, exportPSD, exportSVG } from "@/lib/image/editor/exporters";
 import { takePendingImage } from "@/lib/image/handoff";
 import { downloadBlob } from "@/lib/files";
 import { baseName, formatBytes } from "@/lib/format";
@@ -36,7 +37,23 @@ type Tool =
   | "select" | "hand" | "marquee" | "marqueeEllipse" | "lasso" | "wand" | "crop"
   | "brush" | "eraser" | "bucket" | "gradient" | "picker" | "clone" | "blurTool" | "dodgeTool"
   | ShapeKind | "text";
-type OutFmt = "png" | "jpg" | "webp";
+type OutFmt = ImageFormat | "svg" | "pdf" | "ai" | "psd";
+const OUT_FORMATS: { value: OutFmt; label: string; note?: string }[] = [
+  { value: "png", label: "PNG" },
+  { value: "jpg", label: "JPG / JPEG" },
+  { value: "webp", label: "WebP" },
+  { value: "avif", label: "AVIF" },
+  { value: "gif", label: "GIF (256 cores)" },
+  { value: "bmp", label: "BMP" },
+  { value: "tiff", label: "TIFF" },
+  { value: "ico", label: "ICO (ícone do Windows)", note: "Gera um ícone com vários tamanhos, até 256 × 256." },
+  { value: "svg", label: "SVG (vetorial)", note: "Formas, linhas, traços e textos saem como vetores editáveis; imagens e camadas com efeitos saem como imagem embutida." },
+  { value: "pdf", label: "PDF", note: "Uma página do tamanho da imagem. Formas e traços saem como vetores; o resto sai como imagem em alta qualidade." },
+  { value: "ai", label: "AI (Adobe Illustrator)", note: "PDF compatível com o Illustrator (o mesmo formato que o Illustrator usa em arquivos .ai): abre com vetores e imagens separados." },
+  { value: "psd", label: "PSD (Photoshop, com camadas)", note: "Mantém camadas, grupos, nomes, opacidade, modos de mesclagem, máscaras de recorte e camadas ocultas. Textos e efeitos saem rasterizados." },
+];
+const LOSSY: OutFmt[] = ["jpg", "webp", "avif"];
+const RASTER: OutFmt[] = ["png", "jpg", "webp", "avif", "gif", "bmp", "tiff", "ico"];
 type RatioKey = "free" | "1" | "16:9" | "9:16" | "4:3";
 const RATIOS: Record<RatioKey, number | null> = { free: null, "1": 1, "16:9": 16 / 9, "9:16": 9 / 16, "4:3": 4 / 3 };
 interface Rect { x: number; y: number; w: number; h: number }
@@ -1214,19 +1231,33 @@ export default function ImageEditor() {
   }, [menu]);
 
   // ── Exportar ──
-  const flat = () => renderToCanvas(docRef.current!, fmt === "jpg" ? "#ffffff" : undefined);
+  const flat = () => renderToCanvas(docRef.current!, fmt === "jpg" || fmt === "bmp" ? "#ffffff" : undefined);
+  const [exporting, setExporting] = useState(false);
+  const encode = async (): Promise<Blob> => {
+    const d = docRef.current!;
+    const title = name.trim() || "imagem";
+    if (fmt === "svg") return exportSVG(d);
+    if (fmt === "pdf" || fmt === "ai") return exportPDF(d, { title, ai: fmt === "ai" });
+    if (fmt === "psd") return exportPSD(d, renderToCanvas(d));
+    return encodeImage(flat(), fmt, quality);
+  };
   useEffect(() => {
     if (!doc) return;
-    const t = setTimeout(() => { encodeImage(flat(), fmt, quality).then((b) => setEstimate(b.size)).catch(() => setEstimate(null)); }, 500);
+    if (!RASTER.includes(fmt) || fmt === "gif" || fmt === "tiff") { setEstimate(null); return; }
+    const t = setTimeout(() => { encodeImage(flat(), fmt as ImageFormat, quality).then((b) => setEstimate(b.size)).catch(() => setEstimate(null)); }, 500);
     return () => clearTimeout(t);
   }, [doc, fmt, quality]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     setError(null);
     try {
       if (crop) applyCrop();
-      const blob = await encodeImage(flat(), fmt, quality);
-      downloadBlob(blob, `${(name.trim() || "imagem").replace(/[\\/:*?"<>|]/g, "_")}.${imageExt(fmt)}`);
+      setExporting(true);
+      const blob = await encode();
+      const ext = RASTER.includes(fmt) ? imageExt(fmt as ImageFormat) : fmt;
+      downloadBlob(blob, `${(name.trim() || "imagem").replace(/[\\/:*?"<>|]/g, "_")}.${ext}`);
+      say(`Exportado: ${formatBytes(blob.size)}`);
     } catch (e) { setError(toUserMessage(e)); }
+    finally { setExporting(false); }
   };
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1726,10 +1757,11 @@ export default function ImageEditor() {
             <Section title="Exportar">
               <div className="space-y-3">
                 <input className="field" value={name} onChange={(e) => setName(e.target.value)} aria-label="Nome do arquivo" />
-                <Segmented value={fmt} onChange={setFmt} options={[{ value: "png", label: "PNG" }, { value: "jpg", label: "JPG" }, { value: "webp", label: "WebP" }]} />
-                {fmt !== "png" && <Field label="Qualidade" htmlFor="ed-q"><Range id="ed-q" value={quality} onChange={setQuality} min={40} max={100} format={(v) => `${v}%`} /></Field>}
-                <Button className="w-full" onClick={save} data-testid="editor-save"><Download size={16} /> Baixar imagem</Button>
-                {estimate !== null && <p className="text-xs text-muted">Tamanho estimado: {formatBytes(estimate)}{fmt === "jpg" && !doc.bg ? " · JPG não tem transparência: o fundo sai branco" : ""}</p>}
+                <Field label="Formato" htmlFor="ed-fmt"><Select id="ed-fmt" value={fmt} onChange={(v) => setFmt(v as OutFmt)} options={OUT_FORMATS.map(({ value, label }) => ({ value, label }))} /></Field>
+                {OUT_FORMATS.find((f) => f.value === fmt)?.note && <p className="text-xs text-muted">{OUT_FORMATS.find((f) => f.value === fmt)!.note}</p>}
+                {LOSSY.includes(fmt) && <Field label="Qualidade" htmlFor="ed-q"><Range id="ed-q" value={quality} onChange={setQuality} min={40} max={100} format={(v) => `${v}%`} /></Field>}
+                <Button className="w-full" onClick={save} disabled={exporting} data-testid="editor-save"><Download size={16} /> {exporting ? "Gerando…" : `Baixar ${fmt === "jpg" ? "JPG" : fmt.toUpperCase()}`}</Button>
+                {estimate !== null && <p className="text-xs text-muted">Tamanho estimado: {formatBytes(estimate)}{(fmt === "jpg" || fmt === "bmp") && !doc.bg ? ` · ${fmt.toUpperCase()} não tem transparência: o fundo sai branco` : ""}</p>}
               </div>
             </Section>
           </div>

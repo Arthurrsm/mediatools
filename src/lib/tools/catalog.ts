@@ -265,8 +265,8 @@ export const tools: ToolDef[] = [
   {
     id: "image-editor", route: "/image/editor", category: "image",
     title: "Editor de imagens", short: "Editar imagem",
-    description: "Editor em camadas no estilo Photoshop: grupos, estilos de camada (sombra, brilho, contorno), modos de mesclagem, máscaras e máscaras de recorte, seleções (letreiro, laço, varinha mágica), pincel, borracha, balde, degradê, carimbo, desfoque e subexposição, filtros e ajustes, remoção de fundo com IA local, réguas, guias e grade, projetos salvos. Exporta PNG, JPG ou WebP.",
-    keywords: ["editor", "editar", "camadas", "formas", "retângulo", "máscara", "régua", "recortar", "girar", "texto", "brilho", "contraste", "filtro", "imagem", "foto", "pincel", "desenhar", "borracha", "remover fundo", "fundo transparente", "conta-gotas", "photoshop", "grupo", "agrupar", "sombra", "efeitos", "mesclagem", "seleção", "laço", "varinha mágica", "balde", "degradê", "carimbo", "desfoque", "máscara de recorte", "níveis", "matiz"],
+    description: "Editor em camadas no estilo Photoshop: grupos, estilos de camada (sombra, brilho, contorno), modos de mesclagem, máscaras e máscaras de recorte, seleções (letreiro, laço, varinha mágica), pincel, borracha, balde, degradê, carimbo, desfoque e subexposição, filtros e ajustes, remoção de fundo com IA local, réguas, guias e grade, projetos salvos. Exporta PNG, JPG, WebP, AVIF, GIF, BMP, TIFF, ICO, SVG vetorial, PDF, AI (Illustrator) e PSD com camadas.",
+    keywords: ["editor", "editar", "camadas", "formas", "retângulo", "máscara", "régua", "recortar", "girar", "texto", "brilho", "contraste", "filtro", "imagem", "foto", "pincel", "desenhar", "borracha", "remover fundo", "fundo transparente", "conta-gotas", "photoshop", "grupo", "agrupar", "sombra", "efeitos", "mesclagem", "seleção", "laço", "varinha mágica", "balde", "degradê", "carimbo", "desfoque", "máscara de recorte", "níveis", "matiz", "svg", "pdf", "psd", "ai", "illustrator", "vetor", "exportar"],
     icon: "editor", viability: "full", engine: "Canvas (local)", popular: true,
     related: ["video-extract-frames", "image-thumbnail", "image-compressor"],
   },

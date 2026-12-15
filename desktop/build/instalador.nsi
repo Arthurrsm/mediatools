@@ -61,6 +61,13 @@ VIAddVersionKey /LANG=1046 "LegalCopyright" "Uso pessoal"
 
 ; Fecha o programa se estiver aberto (senão os arquivos ficam presos)
 !macro CloseApp
+  ; Na atualização pelo próprio programa (/S), o instalador foi aberto pelo MediaTools: espera ele fechar e
+  ; não usa /T, que fecharia também o instalador (processo filho do programa).
+  IfSilent 0 +5
+    Sleep 3000
+    nsExec::Exec 'taskkill /IM "${APP_EXE}" /F'
+    Pop $0
+    Goto +3
   nsExec::Exec 'taskkill /IM "${APP_EXE}" /F /T'
   Pop $0
   Sleep 800
@@ -93,6 +100,9 @@ Section "Instalar" SecMain
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
+  ; Atualização pelo próprio programa (instalação silenciosa, /S): abre o MediaTools de novo no final
+  IfSilent 0 +2
+    Exec '"$INSTDIR\${APP_EXE}"'
 SectionEnd
 
 Section "Uninstall"

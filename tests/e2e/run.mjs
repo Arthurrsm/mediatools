@@ -36,6 +36,21 @@ const click = (text) => async (p) => { await p.getByRole("radio", { name: text, 
 const typeTime = (id, v) => async (p) => { await p.fill(`#${id}`, v); await p.press(`#${id}`, "Enter"); };
 const steps = (...fns) => async (p) => { for (const f of fns) await f(p); };
 
+const vecSetup = (fmt) => steps(
+  async (p) => { await p.getByTestId("editor-blank").click(); await p.waitForSelector("[data-testid=editor-canvas]"); },
+  async (p) => {
+    const cv = p.locator("[data-testid=editor-canvas]");
+    const at = async (x, y) => { await cv.evaluate((el) => { const r = el.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: "center" }); }); const b = await cv.boundingBox(), k = b.width / 1280; return [b.x + x * k, b.y + y * k]; };
+    const drag = async (a, b) => { await p.mouse.move(...(await at(...a))); await p.mouse.down(); await p.mouse.move(...(await at(...b)), { steps: 6 }); await p.mouse.up(); };
+    await p.getByRole("button", { name: "Retângulo", exact: true }).click(); await drag([100, 100], [400, 300]);
+    await p.getByRole("button", { name: "Elipse", exact: true }).click(); await drag([500, 100], [800, 300]);
+    await p.getByRole("button", { name: "Selecionar e mover", exact: true }).click();
+    await p.keyboard.press("Control+a"); await p.keyboard.press("Control+g");
+    await p.getByRole("button", { name: "Texto", exact: true }).click(); await p.mouse.click(...(await at(640, 500)));
+    await p.evaluate(() => document.activeElement?.blur());
+    await p.locator("#ed-fmt").selectOption(fmt);
+  },
+);
 const cases = [
   { route: "/video/converter", name: "webm→mp4 (cópia)", files: ["sample.webm"], count: 1, check: ([f]) => { const p = probe(f); assert(vstream(p).codec_name === "vp9", "codec copiado"); near(dur(p), 6, 0.3, "duração"); } },
   { route: "/video/converter", name: "mp4→avi (recodificação)", files: ["sample.mp4"], setup: sel("fmt", "avi"), count: 1, check: ([f]) => { const p = probe(f); assert(vstream(p).codec_name === "mpeg4", "mpeg4"); assert(astream(p).codec_name === "mp3", "mp3"); } },
@@ -144,7 +159,7 @@ const cases = [
         n = await names();
         assert(n[0] === "Texto", `desfazer reordenação ${n}`);
       },
-      click("JPG"),
+      async (p) => { await p.locator("#ed-fmt").selectOption("jpg"); },
     ),
     exportBtn: "[data-testid=editor-save]", count: 1,
     check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "mjpeg" && v.width === 480 && v.height === 480, `${v.codec_name} ${v.width}x${v.height}`); } },
@@ -247,6 +262,14 @@ const cases = [
     ),
     exportBtn: "[data-testid=editor-save]", count: 1,
     check: ([f]) => { const v = vstream(probe(f)); assert(v.codec_name === "png" && v.width === 800, `${v.codec_name}`); } },
+  { route: "/image/editor", name: "exportar SVG vetorial", files: [], waitInfo: false, noRun: true, setup: vecSetup("svg"), exportBtn: "[data-testid=editor-save]", count: 1,
+    check: ([f]) => { const t = readFileSync(f, "utf8"); assert(f.endsWith(".svg") && t.includes("<svg") && (t.match(/<path /g) || []).length >= 2 && t.includes("<text") && t.includes("<g id=\"Grupo"), "svg com vetores, texto e grupo"); } },
+  { route: "/image/editor", name: "exportar PDF", files: [], waitInfo: false, noRun: true, setup: vecSetup("pdf"), exportBtn: "[data-testid=editor-save]", count: 1,
+    check: ([f]) => { const b = readFileSync(f); assert(f.endsWith(".pdf") && b.subarray(0, 5).toString() === "%PDF-" && /MediaBox\s*\[\s*0 0 1280 720/.test(b.toString("latin1")), "pdf 1280x720"); } },
+  { route: "/image/editor", name: "exportar AI", files: [], waitInfo: false, noRun: true, setup: vecSetup("ai"), exportBtn: "[data-testid=editor-save]", count: 1,
+    check: ([f]) => { const b = readFileSync(f); assert(f.endsWith(".ai") && b.subarray(0, 5).toString() === "%PDF-", "ai (pdf)"); } },
+  { route: "/image/editor", name: "exportar PSD com camadas", files: [], waitInfo: false, noRun: true, setup: vecSetup("psd"), exportBtn: "[data-testid=editor-save]", count: 1,
+    check: ([f]) => { const b = readFileSync(f), t = b.toString("latin1"); assert(f.endsWith(".psd") && t.startsWith("8BPS") && b.readUInt32BE(14) === 720 && b.readUInt32BE(18) === 1280 && t.includes("lsct"), "psd 1280x720 com grupo"); } },
   { route: "/image/thumbnail", name: "exportar", files: [], waitInfo: false, noRun: true, exportBtn: "[data-testid=export]", count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 1280 && v.height === 720, "1280x720"); } },
   { route: "/media/analyzer", name: "análise", files: ["with_subs.mkv"], waitInfo: false, noRun: true, wait: "[data-testid=analysis]", after: async (p) => { const t = await p.textContent("main"); assert(t.includes("h264") && t.includes("Legenda") && t.includes("640 × 360"), "dados"); }, count: 0 },
   // Links (servidor de fixtures local)
