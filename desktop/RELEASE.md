@@ -1,6 +1,6 @@
-## MediaTools para Windows 1.0.8
+## MediaTools para Windows 1.0.9
 
-Baixe o **MediaTools-Setup-1.0.8.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
+Baixe o **MediaTools-Setup-1.0.9.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
 
 **Diferença para a versão online** (<https://mediatools-one.vercel.app>): no app, "Vídeo por link" e "Recortar por link" aceitam páginas do YouTube, Vimeo, TikTok, Instagram e outros sites, sem limite de tamanho, porque usam o yt-dlp e o FFmpeg do seu computador. As demais ferramentas são as mesmas do site. A comparação completa está no [README](https://github.com/Arthurrsm/mediatools#duas-versões-online-e-app-para-windows).
 
@@ -9,7 +9,9 @@ Baixe o **MediaTools-Setup-1.0.8.exe** abaixo, em "Assets", e execute. O assiste
 - O yt-dlp se atualiza sozinho uma vez por dia.
 - A partir da 1.0.4, o MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar a qualquer momento pelo botão de versão no topo do aplicativo, pela tecla F7 ou em Ajuda → Procurar atualizações (o menu aparece ao apertar Alt).
 
-**Novidades da 1.0.8:** botão de **atualizações** no topo do aplicativo, ao lado do tema: mostra a versão instalada e procura atualizações com um clique (ou F7). Quando há versão nova, ele fica verde ("Atualizar para …"), mesmo que você tenha fechado o aviso. A busca automática agora começa mais cedo e tenta de novo se a internet ou o GitHub não responderem na abertura.
+**Novidades da 1.0.9:** o "Processador de vídeos por link" não pede mais cookies. Quando o YouTube responde com a verificação anti-robô ("Sign in to confirm you're not a bot… use --cookies"), o MediaTools tenta sozinho outros modos de acesso do yt-dlp, sem login e sem cookies, e lembra qual funcionou. Se todos forem recusados, mostra uma explicação em português do que fazer.
+
+**1.0.8:** botão de **atualizações** no topo do aplicativo, ao lado do tema: mostra a versão instalada e procura atualizações com um clique (ou F7). Quando há versão nova, ele fica verde ("Atualizar para …"), mesmo que você tenha fechado o aviso. A busca automática agora começa mais cedo e tenta de novo se a internet ou o GitHub não responderem na abertura.
 
 **1.0.7:** botão **Tela cheia** em todas as ferramentas, incluindo os editores de vídeo e de imagem: esconde o cabeçalho do MediaTools e deixa só a ferramenta ocupando a tela. Para sair, use o botão "Sair da tela cheia", Esc ou Ctrl+Shift+F.
 

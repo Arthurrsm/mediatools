@@ -48,7 +48,23 @@ function checkUrl(raw) {
   } catch { return null; }
 }
 
+// O YouTube às vezes recusa pedidos de um IP com "Sign in to confirm you're not a bot … use --cookies".
+// Não é preciso cookie: tentar com outros clientes do YouTube costuma liberar. Sem login, sem cookies.
+const BOT_CHECK = /not a bot|cookies-from-browser|--cookies|Sign in to confirm|confirme que você não é um robô/i;
+const YT_CLIENTS = [null, "tv_simply,web_safari,mweb", "android_vr,tv,web_embedded", "visionos,ios"];
+const clientArgs = (i) => (YT_CLIENTS[i] ? ["--extractor-args", `youtube:player_client=${YT_CLIENTS[i]}`] : []);
+const isYoutube = (u) => { try { return /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(new URL(u).hostname); } catch { return false; } };
+/** Cliente que funcionou na última vez (as informações e o download usam o mesmo). */
+let goodClient = 0;
+const clientOrder = () => [goodClient, ...YT_CLIENTS.keys()].filter((v, i, a) => a.indexOf(v) === i);
+
+const BOT_MESSAGE = "O YouTube bloqueou temporariamente os pedidos vindos da sua internet (verificação anti-robô). "
+  + "O MediaTools já tentou outros modos de acesso, sem cookies, e nenhum foi aceito agora. Isso não é falta de configuração do aplicativo: "
+  + "costuma acontecer com VPN, proxy, rede compartilhada ou muitos downloads seguidos. Desligue a VPN/proxy se houver, espere alguns minutos "
+  + "e tente de novo; também ajuda usar Ajuda → Atualizar o yt-dlp agora (o menu aparece com Alt).";
+
 function lastError(text) {
+  if (BOT_CHECK.test(text)) return BOT_MESSAGE;
   if (/CERTIFICATE_VERIFY_FAILED/.test(text)) {
     return "Erro de certificado HTTPS. Geralmente é causado por antivírus com verificação de HTTPS, proxy da rede ou relógio do Windows errado. Veja a seção “Erro de certificado” no README.";
   }
@@ -108,8 +124,8 @@ function listOutputs(dir) {
 }
 
 // ── Download pelo yt-dlp (Vídeo por link / Recortar por link) ────────────────────────────────────────────────────────
-function downloadArgs({ url, start, end, quality, container }, dir) {
-  const args = ["--no-playlist", "--newline", "--no-warnings", "--no-mtime", ...certArgs, ...jsArgs, ...ffmpegLocation,
+function downloadArgs({ url, start, end, quality, container }, dir, client = 0) {
+  const args = ["--no-playlist", "--newline", "--no-warnings", "--no-mtime", ...certArgs, ...jsArgs, ...clientArgs(client), ...ffmpegLocation,
     "--progress-template", "download:PROG %(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
     "-o", join(dir, "%(title).120B.%(ext)s")];
   if (Number.isFinite(start) && Number.isFinite(end)) args.push("--download-sections", `*${start}-${end}`, "--force-keyframes-at-cuts");
@@ -135,17 +151,25 @@ function startDownload(opts) {
 async function runDownload(job, opts) {
   const segLen = Number.isFinite(opts.start) && Number.isFinite(opts.end) ? opts.end - opts.start : null;
   const toFfmpeg = ffmpegProgress(job, segLen, "Baixando e recortando");
-  const code = await runInJob(job, YTDLP, downloadArgs(opts, job.dir), (line) => {
-    if (line.startsWith("PROG ")) {
-      const [p, speed, eta] = line.slice(5).split("|");
-      const n = parseFloat(p); if (Number.isFinite(n)) job.percent = Math.min(99, n);
-      job.speed = speed?.trim() ?? ""; job.eta = eta?.trim() ?? ""; job.stage = "Baixando";
-    } else if (/^\[Merger\]/.test(line)) job.stage = "Juntando áudio e vídeo";
-    else if (/^\[ExtractAudio\]/.test(line)) job.stage = "Convertendo áudio";
-    else if (/^\[info\].*Downloading/.test(line)) job.stage = "Preparando";
-    else toFfmpeg(line);
-  });
-  if (job.status !== "running") return;
+  const order = isYoutube(opts.url) ? clientOrder() : [0];
+  let code = -1;
+  for (const [n, client] of order.entries()) {
+    if (n > 0) { job.stage = "O YouTube recusou o acesso; tentando outro modo…"; job.log.push(`[MediaTools] tentando player_client=${YT_CLIENTS[client]}`); }
+    const from = job.log.length;
+    code = await runInJob(job, YTDLP, downloadArgs(opts, job.dir, client), (line) => {
+      if (line.startsWith("PROG ")) {
+        const [p, speed, eta] = line.slice(5).split("|");
+        const pc = parseFloat(p); if (Number.isFinite(pc)) job.percent = Math.min(99, pc);
+        job.speed = speed?.trim() ?? ""; job.eta = eta?.trim() ?? ""; job.stage = "Baixando";
+      } else if (/^\[Merger\]/.test(line)) job.stage = "Juntando áudio e vídeo";
+      else if (/^\[ExtractAudio\]/.test(line)) job.stage = "Convertendo áudio";
+      else if (/^\[info\].*Downloading/.test(line)) job.stage = "Preparando";
+      else toFfmpeg(line);
+    });
+    if (job.status !== "running") return;
+    if (code === 0) { if (order.length > 1) goodClient = client; break; }
+    if (code === -1 || !BOT_CHECK.test(job.log.slice(from).join("\n"))) break;
+  }
   if (code === -1) return failJob(job, "Não foi possível executar o yt-dlp. Veja o README.");
   if (code !== 0) return failJob(job, lastError(job.log.join("\n")));
   const files = listOutputs(job.dir).sort((a, b) => b.size - a.size).slice(0, 1);
@@ -216,7 +240,13 @@ async function linkInfo(raw) {
 }
 /** Informações pelo yt-dlp, no formato que a ferramenta de link do MediaTools entende (kind "ytdlp"). */
 async function ytdlpInfo(url) {
-  const r = await run(YTDLP, ["-J", "--no-playlist", "--no-warnings", ...certArgs, ...jsArgs, url]);
+  let r;
+  for (const client of isYoutube(url) ? clientOrder() : [0]) {
+    r = await run(YTDLP, ["-J", "--no-playlist", "--no-warnings", ...certArgs, ...jsArgs, ...clientArgs(client), url]);
+    if (r.code === 0) { if (isYoutube(url)) goodClient = client; break; }
+    if (r.code === -1 || !BOT_CHECK.test(r.err)) break;
+    console.log(`[yt-dlp] verificação anti-robô do YouTube; tentando outro cliente (${YT_CLIENTS[client] ?? "padrão"} falhou)`);
+  }
   if (r.code === -1) return [500, { error: "O yt-dlp não foi encontrado. Rode o instalador de novo." }];
   if (r.code !== 0) return [422, { error: lastError(r.err) }];
   let j; try { j = JSON.parse(r.out); } catch { return [500, { error: "Resposta inesperada do yt-dlp." }]; }
