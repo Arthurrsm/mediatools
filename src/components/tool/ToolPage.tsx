@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { getCategory, getTool, viabilityLabel } from "@/lib/tools/catalog";
 import { Icon } from "@/components/ui/Icon";
 import { RelatedTools } from "./RelatedTools";
+import { FocusFrame } from "./FocusFrame";
 import { getSiteUrl, siteConfig } from "@/config/site";
 
 /** Moldura padrão de todas as páginas de ferramenta (título, descrição, limitações, relacionadas). */
@@ -57,7 +58,7 @@ export function ToolPage({ id, children, wide = false }: { id: string; children:
           <p><strong className="font-semibold">Limitação: </strong>{tool.limitation}</p>
         </div>
       )}
-      <div className="space-y-5">{children}</div>
+      <FocusFrame title={tool.title}>{children}</FocusFrame>
       <RelatedTools ids={tool.related} />
     </div>
   );

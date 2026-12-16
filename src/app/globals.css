@@ -164,3 +164,6 @@ button:hover .tr-card > span { animation-play-state: running }
 .tr-wipe-left > span, .tr-diagonal > span { animation-name: tr-l } .tr-wipe-right > span, .tr-split > span { animation-name: tr-r } .tr-wipe-up > span, .tr-blinds > span { animation-name: tr-u } .tr-wipe-down > span { animation-name: tr-d }
 .tr-circle-open > span, .tr-circle-close > span { animation-name: tr-o } .tr-push-left > span, .tr-push-right > span, .tr-push-up > span, .tr-push-down > span, .tr-slide-left > span, .tr-whip > span { animation-name: tr-push }
 .tr-zoom-in > span, .tr-zoom-out > span { animation-name: tr-zoom } .tr-spin > span { animation-name: tr-spin }
+
+/* Modo tela cheia das ferramentas: a página por trás não rola */
+html.mt-focus, html.mt-focus body { overflow: hidden; }
