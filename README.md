@@ -2,7 +2,8 @@
 
 Plataforma web de ferramentas multimídia (vídeo, áudio, legendas, imagem, análise e links) com **processamento local no navegador**. Ela foi pensada para rodar no **plano Hobby da Vercel com custo zero**: não usa servidores pagos, filas, banco de dados nem APIs pagas.
 
-- 35 ferramentas, cada uma com rota própria, upload, configurações, progresso, resultado e download.
+- 36 ferramentas, cada uma com rota própria, upload, configurações, progresso, resultado e download.
+- **Editor de vídeo completo** (`/video/editor`): linha do tempo com várias trilhas e sequências, cortar/dividir/aparar com ímã e encaixe, quadros-chave com curvas de suavização, ~48 efeitos e filtros (LUTs/looks), 27 transições, textos e títulos animados, formas, máscaras, chroma key, modos de mesclagem, camadas de ajuste, velocidade (com áudio sem mudar o tom), reverso, congelar quadro, estabilizar e melhorar vídeo, efeitos de áudio e de voz, narração pelo microfone, efeitos sonoros, legendas automáticas (Whisper), texto para fala (TTS local), remoção de fundo de imagens, salvamento automático do projeto e exportação em MP4, WebM, MOV, GIF, WAV, MP3, M4A e PNG, tudo no navegador (WebCodecs + [Mediabunny](https://mediabunny.dev)).
 - O processamento roda no dispositivo do usuário: FFmpeg.wasm, Whisper (Transformers.js), Web Workers, Canvas e Web Audio API. Os arquivos **não são enviados** para servidores.
 - O servidor só faz duas coisas leves: ler metadados de links (`/api/link/info`) e servir um proxy em pedaços de 4 MB para links diretos sem CORS (`/api/link/proxy`). Os dois têm proteção contra SSRF e rate limiting.
 - Tema escuro por padrão, com alternância para o claro. Toda a identidade visual sai de tokens CSS (veja "Identidade visual").
@@ -171,7 +172,7 @@ src/
     audio/ subtitles/  Bibliotecas de domínio (PCM/WAV/FFT/separação, parsers de
     image/ link/       legenda, codecs de imagem, download e HLS)
     server/            SSRF guard e rate limit (somente servidor)
-    tools/             Catálogo das 35 ferramentas (fonte única de nomes, rotas,
+    tools/             Catálogo das 36 ferramentas (fonte única de nomes, rotas,
                        viabilidade, limitações e SEO)
   tools/               Componentes de cada ferramenta
   workers/             Web Workers (separação de voz, Whisper)
@@ -211,6 +212,7 @@ Para ajustar a identidade:
 - **Legendas em imagem** (PGS/VobSub) não viram texto sem OCR.
 - **Codificadores:** o núcleo FFmpeg.wasm tem falhas em VP9, libopus, mjpeg e x265 e não inclui AV1. A plataforma usa VP8 + Opus nativo no WebM, Canvas para JPG e AVIF apenas quando o navegador o codifica (detalhes em `docs/PLANEJAMENTO.md`).
 - **Tamanho:** arquivos muito grandes dependem da memória do aparelho (limites em `src/config/limits.ts`). Em celulares o teto é menor.
+- **Editor de vídeo:** a exportação usa WebCodecs (Chrome, Edge e navegadores recentes). No Chromium sem codificador AAC o MP4 sai com áudio Opus. A remoção de fundo por IA vale para imagens; em vídeos, use o chroma key. Mudanças de velocidade são constantes por clipe (sem rampas). Os modelos de voz (MMS-TTS) têm licença CC-BY-NC.
 - **Rate limit** em memória: vale por instância serverless. É suficiente contra abuso casual, mas não é global.
 
 ## Licença

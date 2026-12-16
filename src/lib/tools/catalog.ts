@@ -52,6 +52,15 @@ export const tools: ToolDef[] = [
     related: ["video-converter", "video-resize", "audio-compressor"],
   },
   {
+    id: "video-editor", route: "/video/editor", category: "video",
+    title: "Editor de vídeo", short: "Editar vídeo",
+    description: "Editor completo com linha do tempo multifaixa: corte, divisão, aparar e encaixe, faixa magnética, várias linhas do tempo por projeto. Títulos e formas, 47 efeitos, 20 filtros, 27 transições, máscaras, recorte de fundo verde, quadros-chave com curvas, animações de entrada, saída e loop, velocidade e reverso, congelar quadro. Áudio com volume e efeitos (isolar voz, reduzir ruído, eco, robô, telefone…), 28 efeitos sonoros, narração pelo microfone, legendas automáticas e texto para fala com IA local. Exporta MP4, WebM, MOV e GIF até 4K usando a placa de vídeo.",
+    keywords: ["editor", "editar", "edição", "timeline", "linha do tempo", "montagem", "capcut", "multifaixa", "transição", "efeitos", "filtros", "títulos", "texto", "legendas automáticas", "quadros-chave", "keyframe", "chroma key", "fundo verde", "máscara", "narração", "velocidade", "reverso", "congelar", "tts", "texto para fala", "exportar mp4", "4k"],
+    icon: "clapper", viability: "full", engine: "WebCodecs + Canvas + Web Audio (local)", popular: true,
+    limitation: "A exportação de vídeo precisa de WebCodecs (Chrome, Edge ou Firefox recentes, ou o aplicativo para Windows). Legendas automáticas, voz e remoção de fundo baixam o modelo de IA uma vez. O áudio dos arquivos fica na memória durante a edição.",
+    related: ["video-cutter", "video-merge", "subtitles-generator"],
+  },
+  {
     id: "video-cutter", route: "/video/cutter", category: "video",
     title: "Cortador de vídeo", short: "Cortar vídeo",
     description: "Defina início e fim em uma timeline com marcadores arrastáveis, pré-visualize e exporte apenas o trecho selecionado.",

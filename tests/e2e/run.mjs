@@ -270,6 +270,20 @@ const cases = [
     check: ([f]) => { const b = readFileSync(f); assert(f.endsWith(".ai") && b.subarray(0, 5).toString() === "%PDF-", "ai (pdf)"); } },
   { route: "/image/editor", name: "exportar PSD com camadas", files: [], waitInfo: false, noRun: true, setup: vecSetup("psd"), exportBtn: "[data-testid=editor-save]", count: 1,
     check: ([f]) => { const b = readFileSync(f), t = b.toString("latin1"); assert(f.endsWith(".psd") && t.startsWith("8BPS") && b.readUInt32BE(14) === 720 && b.readUInt32BE(18) === 1280 && t.includes("lsct"), "psd 1280x720 com grupo"); } },
+  { route: "/video/editor", name: "clipes + título → MP4", files: [], waitInfo: false, noRun: true, count: 1, timeout: 300000,
+    setup: steps(
+      async (p) => { await p.waitForSelector("[data-testid=ve-canvas]"); await p.setInputFiles("[data-testid=ve-file]", [fx("sample.mp4"), fx("image.jpg")]); await p.waitForFunction(() => document.querySelectorAll("[data-testid=ve-media-card]").length === 2, null, { timeout: 90000 }); },
+      async (p) => { for (const c of await p.locator("[data-testid=ve-media-card]").all()) await c.click(); assert(await p.locator("[data-testid=ve-clip]").count() === 2, "2 clipes"); },
+      async (p) => { await p.getByTestId("ve-library").getByRole("tab", { name: "Texto" }).click(); await p.getByTestId("ve-text-card").first().click(); assert(await p.locator("[data-testid=ve-clip]").count() === 3, "título"); },
+    ),
+    after: async (p) => {
+      await p.getByTestId("ve-export-open").click();
+      await p.getByTestId("ve-export-run").click();
+      await p.waitForSelector("[data-testid=ve-export-done], [data-testid=ve-export] p.text-danger", { timeout: 300000 });
+      assert(await p.getByTestId("ve-export-done").count() === 1, "exportação concluída");
+    },
+    exportAfter: "[data-testid=ve-download]",
+    check: ([f]) => { const p = probe(f); assert(vstream(p).codec_name === "h264" && vstream(p).width === 640, `vídeo ${vstream(p).codec_name}`); assert(astream(p), "áudio"); assert(dur(p) > 11, `duração ${dur(p)}`); } },
   { route: "/image/thumbnail", name: "exportar", files: [], waitInfo: false, noRun: true, exportBtn: "[data-testid=export]", count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 1280 && v.height === 720, "1280x720"); } },
   { route: "/media/analyzer", name: "análise", files: ["with_subs.mkv"], waitInfo: false, noRun: true, wait: "[data-testid=analysis]", after: async (p) => { const t = await p.textContent("main"); assert(t.includes("h264") && t.includes("Legenda") && t.includes("640 × 360"), "dados"); }, count: 0 },
   // Links (servidor de fixtures local)
@@ -325,6 +339,10 @@ async function runCase(browser, c) {
       }
     }
     if (c.after) await c.after(page);
+    if (c.exportAfter) {
+      const [d] = await Promise.all([page.waitForEvent("download"), page.click(c.exportAfter)]);
+      const f = join(dir, d.suggestedFilename()); await d.saveAs(f); saved.push(f);
+    }
     assert(saved.length === c.count, `esperado ${c.count} arquivo(s), obtido ${saved.length}`);
     if (c.check) await c.check(saved);
     if (errors.length) throw new Error("Erros de JS: " + errors.join(" | "));

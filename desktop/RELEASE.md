@@ -1,6 +1,6 @@
-## MediaTools para Windows 1.0.4
+## MediaTools para Windows 1.0.5
 
-Baixe o **MediaTools-Setup-1.0.4.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
+Baixe o **MediaTools-Setup-1.0.5.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
 
 **Diferença para a versão online** (<https://mediatools-one.vercel.app>): no app, "Vídeo por link" e "Recortar por link" aceitam páginas do YouTube, Vimeo, TikTok, Instagram e outros sites, sem limite de tamanho, porque usam o yt-dlp e o FFmpeg do seu computador. As demais ferramentas são as mesmas do site. A comparação completa está no [README](https://github.com/Arthurrsm/mediatools#duas-versões-online-e-app-para-windows).
 
@@ -9,7 +9,9 @@ Baixe o **MediaTools-Setup-1.0.4.exe** abaixo, em "Assets", e execute. O assiste
 - O yt-dlp se atualiza sozinho uma vez por dia.
 - A partir da 1.0.4, o MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar em Ajuda → Procurar atualizações.
 
-**Novidades da 1.0.4:** atualização automática pelo próprio aplicativo (baixa, confere o arquivo e reinstala em segundos), e o editor de imagens exporta em SVG (vetorial), PDF, AI (Illustrator), PSD (Photoshop, com camadas e grupos), AVIF, GIF, BMP, TIFF e ICO, além de PNG, JPG e WebP. Quem está na 1.0.3 ou anterior precisa instalar esta versão uma vez pelo instalador; depois disso as próximas chegam sozinhas.
+**Novidades da 1.0.5:** novo **editor de vídeo completo** (Vídeo → Editor de vídeo): linha do tempo com várias trilhas e sequências, dividir/aparar/arrastar com ímã, quadros-chave, cerca de 48 efeitos e filtros, 27 transições, títulos animados, formas, máscaras, chroma key, camadas de ajuste, velocidade e reverso, congelar quadro, estabilizar e melhorar vídeo, efeitos de áudio e de voz, narração pelo microfone, efeitos sonoros, legendas automáticas, texto para fala, salvamento automático do projeto e exportação em MP4, WebM, MOV, GIF, WAV, MP3, M4A e PNG. Quem está na 1.0.4 recebe esta versão pelo próprio aplicativo.
+
+**1.0.4:** atualização automática pelo próprio aplicativo (baixa, confere o arquivo e reinstala em segundos), e o editor de imagens exporta em SVG (vetorial), PDF, AI (Illustrator), PSD (Photoshop, com camadas e grupos), AVIF, GIF, BMP, TIFF e ICO, além de PNG, JPG e WebP. Quem está na 1.0.3 ou anterior precisa instalar esta versão uma vez pelo instalador; depois disso as próximas chegam sozinhas.
 
 **1.0.3:** editor de imagens no estilo Photoshop: grupos de camadas (Ctrl+G), estilos de camada (sombra projetada, sombra interna, brilho externo, contorno, sobreposição de cor/degradê), modos de mesclagem, máscara de recorte (Ctrl+Alt+G), seleções com letreiro retangular/elíptico, laço e varinha mágica (apagar, preencher, traçar, cortar, máscara e camada via cópia), balde de tinta, degradê, carimbo, desfoque/nitidez/borrar, subexposição/superexposição/esponja, menu Filtro e Ajustes (desfoque gaussiano e de movimento, nitidez, ruído, mosaico, níveis, matiz/saturação, equilíbrio de cores, posterizar, limiar, vinheta e outros), rasterizar, mesclar para baixo, mesclar visíveis, achatar, grade e barra de menus.
 
