@@ -70,7 +70,9 @@ async function download(fetchImpl, info, dir, onProgress) {
       if (!out.write(value)) await new Promise((r) => out.once("drain", r));
       onProgress?.(total ? got / total : -1, got, total);
     }
-    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+    // Espera o "close" (arquivo realmente fechado), não só o "finish": no Windows, um arquivo ainda
+    // aberto não pode ser executado (spawn EBUSY).
+    await new Promise((resolve, reject) => { out.once("close", resolve); out.once("error", reject); out.end(); });
   } catch (e) {
     out.destroy();
     fs.rmSync(part, { force: true });
@@ -78,8 +80,39 @@ async function download(fetchImpl, info, dir, onProgress) {
   }
   if (info.size && got !== info.size) { fs.rmSync(part, { force: true }); throw new Error("O download da atualização veio incompleto. Tente de novo."); }
   if (info.sha256 && hash.digest("hex") !== info.sha256) { fs.rmSync(part, { force: true }); throw new Error("O arquivo baixado não confere com o publicado (SHA-256). A atualização foi cancelada."); }
-  fs.renameSync(part, file);
-  return file;
+  try { fs.rmSync(file, { force: true }); fs.renameSync(part, file); return file; }
+  catch {
+    // Um instalador de uma tentativa anterior ainda pode estar travado: usa outro nome.
+    const alt = path.join(dir, `MediaTools-Setup-${info.version}-${Date.now()}.exe`);
+    fs.renameSync(part, alt);
+    return alt;
+  }
 }
 
-module.exports = { compareVersions, pickLatest, findLatest, summarize, download, REPO };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const BUSY = new Set(["EBUSY", "EPERM", "EACCES", "ETXTBSY"]);
+
+/**
+ * Abre o instalador. Logo depois do download o antivírus (ex.: Windows Defender) costuma
+ * examinar o .exe e mantê-lo travado por alguns segundos, o que faz o spawn falhar com EBUSY.
+ * Tenta de novo por até ~40 s antes de desistir.
+ */
+async function launchInstaller(spawn, file, args, { tries = 20, delay = 2000, onWait } = {}) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const child = spawn(file, args, { detached: true, stdio: "ignore" });
+      await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+      child.unref();
+      return child;
+    } catch (e) {
+      last = e;
+      if (!BUSY.has(e && e.code)) throw e;
+      onWait?.(i + 1);
+      await sleep(delay);
+    }
+  }
+  throw new Error(`O Windows manteve o instalador travado (${last && last.code}). Normalmente é o antivírus examinando o arquivo; tente de novo em alguns instantes.`);
+}
+
+module.exports = { compareVersions, pickLatest, findLatest, summarize, download, launchInstaller, REPO };

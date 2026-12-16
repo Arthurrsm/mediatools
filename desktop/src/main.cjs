@@ -206,9 +206,9 @@ async function installUpdate(info) {
     log("[atualização] instalando", file);
     // /S = silencioso; o instalador fecha o programa, troca os arquivos e abre a versão nova.
     // A pasta de instalação vem do registro (gravada na instalação anterior).
-    const child = spawn(file, ["/S"], { detached: true, stdio: "ignore" });
-    await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
-    child.unref();
+    await updater.launchInstaller(spawn, file, ["/S"], {
+      onWait: (n) => { log("[atualização] instalador ocupado, tentativa", n); if (n === 2) banner(`Aguardando o Windows liberar o instalador do MediaTools ${info.version}…`); },
+    });
     setTimeout(() => app.quit(), 800);
   } catch (e) {
     updating = false;
