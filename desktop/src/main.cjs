@@ -1,6 +1,6 @@
 // MediaTools (aplicativo do Windows): abre o site MediaTools numa janela própria, servido por um
 // servidor local (só em 127.0.0.1) que usa o yt-dlp e o FFmpeg que vêm junto com o programa.
-const { app, BrowserWindow, Menu, shell, dialog, net: enet } = require("electron");
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, net: enet } = require("electron");
 const updater = require("./updater.cjs");
 const { spawn, execFile } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
@@ -158,21 +158,43 @@ function banner(text) {
   win.webContents.executeJavaScript(js).catch(() => {});
 }
 
-/** Procura uma versão nova. manual = true quando o usuário pediu pelo menu (avisa também se não houver). */
-async function checkForUpdates(manual = false) {
-  if (updating || !app.isPackaged && !process.env.MT_UPDATE_TEST) return;
+// Estado mostrado no botão de atualizações do cabeçalho do site
+const updState = { version: "", available: null, checking: false };
+function pushState(patch) {
+  Object.assign(updState, patch, { version: currentVersion() });
+  win?.webContents.send("mt:update-state", { ...updState });
+}
+let retryTimer = null;
+
+/** Procura uma versão nova. manual = true quando o usuário pediu (avisa também se não houver). */
+async function checkForUpdates(manual = false, attempt = 0) {
+  if (!app.isPackaged && !process.env.MT_UPDATE_TEST) {
+    if (manual && win) dialog.showMessageBox(win, { type: "info", title: "Atualizações", message: "A busca de atualizações só funciona no aplicativo instalado." });
+    return;
+  }
+  if (updating) {
+    if (manual && win) dialog.showMessageBox(win, { type: "info", title: "Atualizações", message: "Uma atualização já está sendo baixada ou instalada." });
+    return;
+  }
+  if (updState.checking && !manual) return;
+  clearTimeout(retryTimer);
   writeSettings({ lastCheck: Date.now() });
+  pushState({ checking: true });
   let info;
   try {
     info = await updater.findLatest(enet.fetch, currentVersion());
   } catch (e) {
-    log("[atualização] falha ao procurar:", e.message);
+    log("[atualização] falha ao procurar:", e.message, "tentativa", attempt + 1);
+    pushState({ checking: false });
+    // Ao abrir, a internet ou o GitHub podem ainda não responder: tenta de novo em 1, 5 e 15 min
+    if (!manual && attempt < 3) retryTimer = setTimeout(() => checkForUpdates(false, attempt + 1), [60, 300, 900][attempt] * 1000);
     if (manual && win) dialog.showMessageBox(win, { type: "warning", title: "Atualizações", message: "Não foi possível procurar atualizações agora.", detail: `Verifique a internet e tente de novo.\n\n${e.message}` });
     return;
   }
+  pushState({ checking: false, available: info ? info.version : null });
   if (!info) {
     log("[atualização] nenhuma versão nova");
-    if (manual && win) dialog.showMessageBox(win, { type: "info", title: "Atualizações", message: `Você já está com a versão mais recente (${app.getVersion()}).` });
+    if (manual && win) dialog.showMessageBox(win, { type: "info", title: "Atualizações", message: `Você já está com a versão mais recente (${currentVersion()}).` });
     return;
   }
   log("[atualização] nova versão", info.version);
@@ -236,7 +258,7 @@ function buildMenu() {
       { role: "togglefullscreen", label: "Tela cheia" },
     ] },
     { label: "Ajuda", submenu: [
-      { label: "Procurar atualizações do MediaTools…", click: () => checkForUpdates(true) },
+      { label: "Procurar atualizações do MediaTools…", accelerator: "F7", click: () => checkForUpdates(true) },
       { label: "Atualizar o yt-dlp agora", click: () => updateYtdlp(true) },
       { label: "Abrir pasta de registros", click: () => shell.openPath(app.getPath("logs")) },
       { type: "separator" },
@@ -253,6 +275,9 @@ const LOADING = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype ht
 <div style="text-align:center"><div style="width:34px;height:34px;margin:0 auto 14px;border:3px solid #1f2937;border-top-color:#2ee6a6;border-radius:50%;animation:s 1s linear infinite"></div>Abrindo o MediaTools…</div>
 <style>@keyframes s{to{transform:rotate(360deg)}}</style></body></html>`)}`;
 
+ipcMain.handle("mt:update-info", () => ({ ...updState, version: currentVersion() }));
+ipcMain.handle("mt:check-updates", () => checkForUpdates(true));
+
 async function start() {
   fs.mkdirSync(app.getPath("logs"), { recursive: true });
   logStream = fs.createWriteStream(path.join(app.getPath("logs"), "mediatools.log"), { flags: "w" });
@@ -261,9 +286,11 @@ async function start() {
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 900, minHeight: 600,
     title: "MediaTools", icon: ICON, backgroundColor: "#0b0f14", autoHideMenuBar: true, show: false,
-    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false },
+    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false, preload: path.join(__dirname, "preload.cjs") },
   });
   win.once("ready-to-show", () => win.show());
+  // A cada página carregada, o botão do cabeçalho recebe o estado atual
+  win.webContents.on("did-finish-load", () => pushState({}));
   win.loadURL(LOADING);
   win.on("closed", () => { win = null; });
 
@@ -302,7 +329,7 @@ async function start() {
     win?.loadURL(`http://127.0.0.1:${port}/`);
     setTimeout(() => updateYtdlp(false), 8000);
     // Procura atualizações do programa ao abrir e a cada 6 horas
-    setTimeout(() => checkForUpdates(false), 12000);
+    setTimeout(() => checkForUpdates(false), 5000);
     setInterval(() => checkForUpdates(false), 6 * 3600 * 1000);
   } catch (e) {
     log("falha ao iniciar:", e.message);

@@ -5,6 +5,7 @@ import { Menu, X, ChevronDown } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 import { ThemeToggle } from "./ThemeToggle";
 import { SearchBox } from "./SearchBox";
+import { AppUpdateButton } from "./AppUpdateButton";
 import { categories, toolsByCategory } from "@/lib/tools/catalog";
 import { Icon } from "@/components/ui/Icon";
 
@@ -34,6 +35,7 @@ export function Header() {
         </nav>
         <div className="flex-1 md:hidden" aria-hidden="true" />
         <div className="ml-auto hidden w-72 md:block"><SearchBox /></div>
+        <AppUpdateButton />
         <ThemeToggle />
         <button type="button" className="rounded-lg p-2 text-muted hover:bg-surface-2 lg:hidden" onClick={() => setMobile(!mobile)}
           aria-label="Abrir menu" aria-expanded={mobile}>

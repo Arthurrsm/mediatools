@@ -1,15 +1,17 @@
-## MediaTools para Windows 1.0.7
+## MediaTools para Windows 1.0.8
 
-Baixe o **MediaTools-Setup-1.0.7.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
+Baixe o **MediaTools-Setup-1.0.8.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
 
 **Diferença para a versão online** (<https://mediatools-one.vercel.app>): no app, "Vídeo por link" e "Recortar por link" aceitam páginas do YouTube, Vimeo, TikTok, Instagram e outros sites, sem limite de tamanho, porque usam o yt-dlp e o FFmpeg do seu computador. As demais ferramentas são as mesmas do site. A comparação completa está no [README](https://github.com/Arthurrsm/mediatools#duas-versões-online-e-app-para-windows).
 
 - Requer Windows 10/11 de 64 bits. Ocupa cerca de 580 MB instalado.
 - O instalador não tem assinatura digital. Se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
 - O yt-dlp se atualiza sozinho uma vez por dia.
-- A partir da 1.0.4, o MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar em Ajuda → Procurar atualizações.
+- A partir da 1.0.4, o MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar a qualquer momento pelo botão de versão no topo do aplicativo, pela tecla F7 ou em Ajuda → Procurar atualizações (o menu aparece ao apertar Alt).
 
-**Novidades da 1.0.7:** botão **Tela cheia** em todas as ferramentas, incluindo os editores de vídeo e de imagem: esconde o cabeçalho do MediaTools e deixa só a ferramenta ocupando a tela. Para sair, use o botão "Sair da tela cheia", Esc ou Ctrl+Shift+F.
+**Novidades da 1.0.8:** botão de **atualizações** no topo do aplicativo, ao lado do tema: mostra a versão instalada e procura atualizações com um clique (ou F7). Quando há versão nova, ele fica verde ("Atualizar para …"), mesmo que você tenha fechado o aviso. A busca automática agora começa mais cedo e tenta de novo se a internet ou o GitHub não responderem na abertura.
+
+**1.0.7:** botão **Tela cheia** em todas as ferramentas, incluindo os editores de vídeo e de imagem: esconde o cabeçalho do MediaTools e deixa só a ferramenta ocupando a tela. Para sair, use o botão "Sair da tela cheia", Esc ou Ctrl+Shift+F.
 
 **1.0.6:** corrige o erro "spawn EBUSY" ao atualizar pelo aplicativo (o Windows ou o antivírus ainda estava com o instalador baixado aberto). Agora o MediaTools espera o arquivo ser liberado antes de instalar. Se a atualização da 1.0.4 para a 1.0.5 falhou com esse erro, tente de novo em Ajuda → Procurar atualizações ou instale esta versão pelo instalador.
 
