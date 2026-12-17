@@ -52,14 +52,36 @@ Esse comando gera `dist/win-unpacked`, o programa pronto. Para testar sem instal
 npm run instalador
 ```
 
-Esse comando gera `dist/MediaTools-Setup-<versão>.exe`.
-
-A versão vem do `package.json`. O instalador é feito em português, com o NSIS e o Modern UI 2:
+Esse comando gera `dist/MediaTools-Setup-<versão>.exe` e `dist/latest.yml`, com o instalador NSIS padrão do electron-builder, em português:
 
 - telas de boas-vindas, termos, escolha da pasta e conclusão;
 - atalhos na Área de Trabalho e no menu Iniciar;
 - entrada em "Aplicativos instalados";
 - não pede administrador (instala em `%LOCALAPPDATA%\Programs\MediaTools`).
+
+Os ajustes do MediaTools ficam em `build/instalador.nsh`. A versão vem do `package.json`.
+
+## Atualização do programa
+
+Segue o padrão do electron-builder, com o [electron-updater](https://www.electron.build/auto-update):
+
+1. O app lê o `latest.yml` da última Release do GitHub (`releases/latest/download/latest.yml`). Ele não usa a API do GitHub, que limita as consultas.
+2. Se houver versão nova, pergunta se pode atualizar. Depois baixa o instalador e confere o SHA-512 publicado no `latest.yml`.
+3. Fecha o programa e roda o instalador com a tela de progresso (`--updated --force-run`). As atualizações pulam as perguntas, e o instalador abre o MediaTools de novo no fim.
+
+Proteções:
+
+- Se alguém abrir o MediaTools enquanto o instalador ainda copia os arquivos, o app avisa "está sendo atualizado" em vez de abrir pela metade.
+- Se a pasta `mt/` ainda não existir, o app mostra "Concluindo a instalação…" e espera.
+
+O workflow `desktop-release.yml` testa tudo num Windows antes de publicar:
+
+- instala a versão anterior;
+- atualiza do jeito antigo (`/S`);
+- atualiza pelo electron-updater (`--updated --force-run`);
+- faz a atualização silenciosa padrão.
+
+Em cada etapa, confere se os arquivos estão no lugar e se o app reabriu servindo o site.
 
 ## Componentes de terceiros
 

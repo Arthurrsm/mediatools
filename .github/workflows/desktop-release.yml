@@ -1,7 +1,8 @@
 name: Publicar app para Windows
 
 # Roda manualmente (Actions → "Publicar app para Windows" → Run workflow) ou com uma tag desktop-v*.
-# Publica a Release desktop-v<versão do desktop/package.json> com o instalador.
+# Gera o instalador padrão do electron-builder (NSIS) e o latest.yml do electron-updater, testa a
+# instalação e a atualização num Windows de verdade e publica a Release desktop-v<versão>.
 on:
   push:
     tags: ['desktop-v*']
@@ -29,14 +30,87 @@ jobs:
       - name: Site estático com o yt-dlp
         working-directory: desktop
         run: npm run mt
-      - name: Pacote
+      - name: Instalador e latest.yml
         working-directory: desktop
-        run: npm run pacote
-      - name: NSIS
-        run: choco install nsis -y --no-progress
-      - name: Instalador
+        run: |
+          npm run instalador
+          node scripts/latest-yml.mjs
+
+      - name: Testar instalação e atualização
+        shell: pwsh
         working-directory: desktop
-        run: npm run instalador
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = node -p "require('./package.json').version"
+          $setup = (Resolve-Path "dist/MediaTools-Setup-$version.exe").Path
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\MediaTools'
+
+          function Wait-App([string]$what) {
+            for ($i = 0; $i -lt 90; $i++) {
+              $p = Get-Process MediaTools -ErrorAction SilentlyContinue
+              if ($p) {
+                try {
+                  $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 'http://127.0.0.1:5178/'
+                  if ($r.StatusCode -eq 200 -and $r.Content -match '<html') { Write-Host "OK: $what (app aberto e site servido)"; return }
+                } catch { }
+              }
+              Start-Sleep -Seconds 2
+            }
+            Get-ChildItem "$env:APPDATA\mediatools-local\logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 40 }
+            throw "FALHOU: $what (o app não abriu ou o site não respondeu)"
+          }
+          function Stop-App {
+            Get-Process MediaTools -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 3
+          }
+          function Run-Setup([string]$file, [string[]]$params, [string]$what) {
+            $p = Start-Process -FilePath $file -ArgumentList $params -PassThru
+            if (-not $p.WaitForExit(300000)) { $p | Stop-Process -Force; throw "FALHOU: $what (o instalador não terminou em 5 min: ficou parado numa tela?)" }
+            if ($p.ExitCode -ne 0) { throw "FALHOU: $what (código $($p.ExitCode))" }
+          }
+          function Check-Files([string]$what) {
+            foreach ($f in @('MediaTools.exe', 'resources\app.asar', 'resources\app-update.yml', 'resources\servidor\server.mjs', 'resources\servidor\mt\index.html', 'resources\servidor\bin\yt-dlp.exe', 'resources\servidor\bin\ffmpeg.exe')) {
+              if (-not (Test-Path (Join-Path $dir $f))) { throw "FALHOU: $what (falta $f)" }
+            }
+            Write-Host "OK: $what (arquivos no lugar)"
+          }
+
+          # 1) Instala a versão anterior com o instalador antigo, como o usuário tem hoje
+          $prev = '1.0.11'
+          gh release download "desktop-v$prev" --repo $env:GITHUB_REPOSITORY --pattern "MediaTools-Setup-$prev.exe" --dir old
+          Run-Setup (Resolve-Path "old/MediaTools-Setup-$prev.exe").Path @('/S') "instalar a $prev"
+          Wait-App "versão $prev instalada"
+          Stop-App
+
+          # 2) A $prev se atualiza rodando o instalador novo com /S (sem --force-run): ele precisa abrir o app no fim
+          Start-Process (Join-Path $dir 'MediaTools.exe')
+          Wait-App "$prev aberta antes de atualizar"
+          Run-Setup $setup @('/S') "atualizar da $prev pelo atualizador antigo"
+          Check-Files "atualização vinda da $prev"
+          Wait-App "app reaberto depois da atualização vinda da $prev"
+          if (Test-Path (Join-Path $dir 'Desinstalar MediaTools.exe')) { throw 'FALHOU: sobrou o desinstalador antigo' }
+          if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.arthurrsm.mediatools') { throw 'FALHOU: sobrou o registro de desinstalação antigo' }
+          $keys = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like 'MediaTools*' })
+          if ($keys.Count -ne 1) { throw "FALHOU: esperado 1 registro de desinstalação, achei $($keys.Count)" }
+          $shown = (Get-ItemProperty $keys[0].PSPath).DisplayVersion
+          if ($shown -ne $version) { throw "FALHOU: o Windows mostra a versão $shown, esperado $version" }
+          Write-Host "OK: um único registro de desinstalação ($shown)"
+
+          # 3) Atualização pelo electron-updater (instalador com a tela de progresso, --updated --force-run),
+          #    com o app aberto: precisa fechar o app, instalar sem perguntas e abrir o app de novo
+          Run-Setup $setup @('--updated', '--force-run') "atualizar pelo electron-updater"
+          Check-Files "atualização pelo electron-updater"
+          Wait-App "app reaberto depois da atualização pelo electron-updater"
+          Stop-App
+
+          # 4) Instalação silenciosa padrão do electron-builder (/S --updated --force-run)
+          Run-Setup $setup @('/S', '--updated', '--force-run') "atualização silenciosa"
+          Check-Files "atualização silenciosa"
+          Wait-App "app reaberto depois da atualização silenciosa"
+          Stop-App
+
       - name: Publicar a versão
         shell: bash
         working-directory: desktop
@@ -45,9 +119,10 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           TAG="desktop-v$VERSION"
+          FILES=("dist/MediaTools-Setup-$VERSION.exe" "dist/latest.yml")
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "dist/MediaTools-Setup-$VERSION.exe" --clobber
+            gh release upload "$TAG" "${FILES[@]}" --clobber
           else
-            gh release create "$TAG" "dist/MediaTools-Setup-$VERSION.exe" --target "$GITHUB_SHA" \
-              --title "MediaTools para Windows $VERSION" --notes-file RELEASE.md
+            gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" \
+              --title "MediaTools para Windows $VERSION" --notes-file RELEASE.md --latest
           fi

@@ -1,15 +1,22 @@
-## MediaTools para Windows 1.0.11
+## MediaTools para Windows 1.0.12
 
-Baixe o **MediaTools-Setup-1.0.11.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
+Baixe o **MediaTools-Setup-1.0.12.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
 
 **Diferença para a versão online** (<https://mediatools-one.vercel.app>): no app, "Vídeo por link" e "Recortar por link" aceitam páginas do YouTube, Vimeo, TikTok, Instagram e outros sites, sem limite de tamanho, porque usam o yt-dlp e o FFmpeg do seu computador. As demais ferramentas são as mesmas do site. A comparação completa está no [README](https://github.com/Arthurrsm/mediatools#duas-versões-online-e-app-para-windows).
 
 - Requer Windows 10/11 de 64 bits. Ocupa cerca de 580 MB instalado.
 - O instalador não tem assinatura digital. Se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
 - O yt-dlp se atualiza sozinho toda vez que o aplicativo abre.
-- A partir da 1.0.4, o MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar a qualquer momento pelo botão de versão no topo do aplicativo, pela tecla F7 ou em Ajuda → Procurar atualizações (o menu aparece ao apertar Alt).
+- O MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar a qualquer momento pelo botão de versão no topo do aplicativo, pela tecla F7 ou em Ajuda → Procurar atualizações (o menu aparece ao apertar Alt).
 
-**Novidades da 1.0.11:** corrige o erro "No player URL available" no Processador de vídeos por link. Ele aparecia quando o YouTube bloqueava os modos de acesso "TV" e fazia o app parar antes de tentar os outros modos e os cookies. Agora o app tenta todos os modos e, se o YouTube não liberar, explica o motivo e oferece adicionar os cookies. Além disso, o **yt-dlp se atualiza sozinho toda vez que o aplicativo abre**. Enquanto isso, o Processador e o Recortador de vídeos por link mostram o aviso "Atualizando o yt-dlp…", e os downloads começam assim que a atualização termina.
+**Novidades da 1.0.12:** novo sistema de atualização, no padrão usado pelos aplicativos feitos em Electron (electron-builder + electron-updater). Ele corrige três problemas:
+- **"Verifique a internet" sem motivo.** O botão de atualizações dava esse erro quando a consulta ao GitHub falhava. Agora o app lê um arquivo da última versão publicada, sem o limite de consultas da API do GitHub. Quando não há versão nova, ele diz "Você já está com a versão mais recente". O aviso de internet só aparece quando realmente não há conexão.
+- **O app não abria de novo depois de atualizar.** O instalador agora aparece com a barra de progresso. Ao terminar, abre o MediaTools sozinho.
+- **"A pasta mt/ não foi encontrada".** Esse erro aparecia ao abrir o app antes de o instalador terminar. Agora, se você abrir durante a atualização, o app avisa que está sendo atualizado e espera.
+
+A atualização da 1.0.11 para esta versão ainda usa o sistema antigo: depois de clicar em "Atualizar agora", aguarde de 1 a 2 minutos sem abrir o programa. Ele abre sozinho no fim. Se preferir, baixe e rode o instalador desta página. As próximas atualizações já usam o sistema novo.
+
+**1.0.11:** corrige o erro "No player URL available" no Processador de vídeos por link. Ele aparecia quando o YouTube bloqueava os modos de acesso "TV" e fazia o app parar antes de tentar os outros modos e os cookies. Agora o app tenta todos os modos e, se o YouTube não liberar, explica o motivo e oferece adicionar os cookies. Além disso, o **yt-dlp se atualiza sozinho toda vez que o aplicativo abre**. Enquanto isso, o Processador e o Recortador de vídeos por link mostram o aviso "Atualizando o yt-dlp…", e os downloads começam assim que a atualização termina.
 
 **1.0.10:**
 - **Cookies opcionais no Processador de vídeos por link:** quando o YouTube (ou outro site) recusa o acesso sem login, aparece logo abaixo do erro a opção de adicionar os cookies do navegador: escolha o arquivo cookies.txt (ou o JSON do Cookie-Editor) ou deixe o yt-dlp ler direto do Firefox, Chrome, Edge e outros. Os cookies ficam só no seu computador e só são usados quando o site bloquear. Dá para trocar ou remover em "Cookies" nas informações do vídeo.

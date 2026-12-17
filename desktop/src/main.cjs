@@ -1,7 +1,7 @@
 // MediaTools (aplicativo do Windows): abre o site MediaTools numa janela própria, servido por um
 // servidor local (só em 127.0.0.1) que usa o yt-dlp e o FFmpeg que vêm junto com o programa.
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain, net: enet } = require("electron");
-const updater = require("./updater.cjs");
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require("electron");
+const { summarize } = require("./updater.cjs");
 const { spawn, execFile } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
@@ -34,7 +34,10 @@ if (!app.requestSingleInstanceLock()) {
     if (win.isMinimized()) win.restore();
     win.focus();
   });
-  app.whenReady().then(start);
+  app.whenReady().then(async () => {
+    if (await guardUpdateInProgress()) start();
+    else app.quit();
+  });
 }
 
 function freePort(wanted) {
@@ -103,17 +106,38 @@ function waitReady(timeoutMs = 90000) {
   });
 }
 
+/** Pede ao servidor para sair e espera ele fechar (no máximo ~2,5 s; depois encerra à força). */
 function stopServer() {
-  if (!server) return;
+  if (!server) return Promise.resolve();
   const s = server;
-  const req = http.request({ host: "127.0.0.1", port, path: "/api/sair", method: "POST", headers: { "x-token": TOKEN }, timeout: 1500 });
-  req.on("error", () => {});
-  req.end();
-  setTimeout(() => {
-    if (s.exitCode !== null) return;
-    if (process.platform === "win32") execFile("taskkill", ["/pid", String(s.pid), "/T", "/F"], () => {});
-    else s.kill("SIGKILL");
-  }, 1500);
+  return new Promise((resolve) => {
+    if (s.exitCode !== null) return resolve();
+    s.once("exit", () => resolve());
+    const req = http.request({ host: "127.0.0.1", port, path: "/api/sair", method: "POST", headers: { "x-token": TOKEN }, timeout: 1500 });
+    req.on("error", () => {});
+    req.end();
+    setTimeout(() => {
+      if (s.exitCode !== null) return;
+      if (process.platform === "win32") execFile("taskkill", ["/pid", String(s.pid), "/T", "/F"], () => resolve());
+      else s.kill("SIGKILL");
+      setTimeout(resolve, 1000);
+    }, 1500);
+  });
+}
+
+/** Espera os arquivos do site (pasta mt/) existirem: logo depois de uma atualização o instalador
+ *  ainda pode estar copiando. Mostra "Concluindo a instalação…" e tenta por até 3 minutos. */
+async function waitForSiteFiles() {
+  const index = path.join(SERVER_DIR, "mt", "index.html");
+  const t0 = Date.now();
+  let shown = false;
+  while (!fs.existsSync(index)) {
+    if (Date.now() - t0 > 180000) return false;
+    if (!shown) { shown = true; log("pasta mt/ ainda não existe; aguardando a instalação terminar"); win?.loadURL(loadingPage("Concluindo a instalação do MediaTools…")); }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  if (shown) await new Promise((r) => setTimeout(r, 2000)); // deixa a cópia terminar
+  return true;
 }
 
 /** Atualiza o yt-dlp uma vez por dia, em segundo plano (os sites mudam e o yt-dlp acompanha). */
@@ -139,12 +163,50 @@ function updateYtdlp(manual = false) {
 }
 
 // ── Atualização do aplicativo ────────────────────────────────────────────────
-// MT_UPDATE_TEST e MT_FAKE_VERSION: só para testar a atualização fora do Windows instalado.
-const currentVersion = () => (process.env.MT_UPDATE_TEST && process.env.MT_FAKE_VERSION) || app.getVersion();
+// Padrão do electron-builder: o electron-updater lê o latest.yml publicado na última Release do GitHub
+// (sem usar a API do GitHub, que tem limite de consultas), baixa o instalador, confere o SHA-512 e roda
+// o instalador NSIS com a tela de progresso. O instalador fecha o programa, troca os arquivos e abre a
+// versão nova sozinho (build/instalador.nsh).
+const FEED = "https://github.com/Arthurrsm/mediatools/releases/latest/download";
+const RELEASES_PAGE = "https://github.com/Arthurrsm/mediatools/releases";
 let updating = false;
+let downloaded = null; // versão já baixada e pronta para instalar
 const settingsFile = () => path.join(app.getPath("userData"), "atualizacao.json");
+const markerFile = () => path.join(app.getPath("userData"), "atualizando.json");
 const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), "utf8")); } catch { return {}; } };
 const writeSettings = (v) => { try { fs.writeFileSync(settingsFile(), JSON.stringify({ ...readSettings(), ...v })); } catch { /* ignora */ } };
+
+let autoUpdater = null;
+function getUpdater() {
+  if (autoUpdater) return autoUpdater;
+  const { NsisUpdater } = require("electron-updater");
+  const testFeed = process.env.MT_UPDATE_FEED; // só para testes fora do aplicativo instalado
+  autoUpdater = new NsisUpdater(testFeed ? { provider: "generic", url: testFeed } : undefined);
+  if (testFeed || !app.isPackaged) autoUpdater.forceDevUpdateConfig = true;
+  if (!testFeed && !app.isPackaged) autoUpdater.setFeedURL({ provider: "generic", url: FEED });
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.disableDifferentialDownload = true;
+  autoUpdater.allowDowngrade = false;
+  autoUpdater.logger = {
+    info: (m) => log("[atualização]", m), warn: (m) => log("[atualização:aviso]", m),
+    error: (m) => log("[atualização:erro]", m), debug: () => {},
+  };
+  autoUpdater.on("download-progress", (p) => {
+    const frac = p.total ? p.transferred / p.total : -1;
+    win?.setProgressBar(frac < 0 ? 2 : frac);
+    banner(`Baixando o MediaTools ${updState.available || ""}… ${Math.floor(Math.max(0, frac) * 100)}%`);
+  });
+  return autoUpdater;
+}
+
+/** Separa "não há versão publicada" (não é erro para o usuário) de falta de internet e outros erros. */
+function classifyUpdateError(e) {
+  const text = `${e?.code || ""} ${e?.message || e || ""}`;
+  if (/ERR_UPDATER_CHANNEL_FILE_NOT_FOUND|ERR_UPDATER_LATEST_VERSION_NOT_FOUND|ERR_UPDATER_NO_PUBLISHED_VERSIONS|\b404\b|Cannot find (channel|latest)/i.test(text)) return "none";
+  if (/ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_NETWORK_CHANGED|ERR_CONNECTION_(RESET|REFUSED|CLOSED|TIMED_OUT)|ERR_TIMED_OUT|ERR_ADDRESS_UNREACHABLE|ERR_PROXY|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN|net::/i.test(text)) return "offline";
+  return "other";
+}
 
 /** Aviso de progresso dentro da janela (canto inferior direito). */
 function banner(text) {
@@ -161,84 +223,123 @@ function banner(text) {
 // Estado mostrado no botão de atualizações do cabeçalho do site
 const updState = { version: "", available: null, checking: false };
 function pushState(patch) {
-  Object.assign(updState, patch, { version: currentVersion() });
+  Object.assign(updState, patch, { version: app.getVersion() });
   win?.webContents.send("mt:update-state", { ...updState });
 }
 let retryTimer = null;
+const info = (message, detail) => win && dialog.showMessageBox(win, { type: "info", title: "Atualizações", message, detail });
 
 /** Procura uma versão nova. manual = true quando o usuário pediu (avisa também se não houver). */
 async function checkForUpdates(manual = false, attempt = 0) {
-  if (!app.isPackaged && !process.env.MT_UPDATE_TEST) {
-    if (manual && win) dialog.showMessageBox(win, { type: "info", title: "Atualizações", message: "A busca de atualizações só funciona no aplicativo instalado." });
+  if (!app.isPackaged && !process.env.MT_UPDATE_FEED) {
+    if (manual) info("A busca de atualizações só funciona no aplicativo instalado.");
     return;
   }
   if (updating) {
-    if (manual && win) dialog.showMessageBox(win, { type: "info", title: "Atualizações", message: "Uma atualização já está sendo baixada ou instalada." });
+    if (manual) info("Uma atualização já está sendo baixada ou instalada.");
     return;
   }
-  if (updState.checking && !manual) return;
+  if (updState.checking) return;
   clearTimeout(retryTimer);
   writeSettings({ lastCheck: Date.now() });
   pushState({ checking: true });
-  let info;
+  let result;
   try {
-    info = await updater.findLatest(enet.fetch, currentVersion());
+    result = await getUpdater().checkForUpdates();
   } catch (e) {
-    log("[atualização] falha ao procurar:", e.message, "tentativa", attempt + 1);
-    pushState({ checking: false });
-    // Ao abrir, a internet ou o GitHub podem ainda não responder: tenta de novo em 1, 5 e 15 min
+    const kind = classifyUpdateError(e);
+    log("[atualização] falha ao procurar:", kind, e?.message || e, "tentativa", attempt + 1);
+    pushState({ checking: false, available: null });
+    if (kind === "none") {
+      // Nenhuma versão publicada no momento (ex.: uma versão nova sendo publicada agora): não é erro.
+      if (manual) info(`Você já está com a versão mais recente (${app.getVersion()}).`);
+      return;
+    }
+    // Ao abrir, a internet pode ainda não responder: tenta de novo em 1, 5 e 15 min
     if (!manual && attempt < 3) retryTimer = setTimeout(() => checkForUpdates(false, attempt + 1), [60, 300, 900][attempt] * 1000);
-    if (manual && win) dialog.showMessageBox(win, { type: "warning", title: "Atualizações", message: "Não foi possível procurar atualizações agora.", detail: `Verifique a internet e tente de novo.\n\n${e.message}` });
+    if (manual && win) {
+      dialog.showMessageBox(win, kind === "offline"
+        ? { type: "warning", title: "Atualizações", message: "Sem conexão com a internet.", detail: "Não deu para procurar atualizações agora. Confira a conexão e tente de novo." }
+        : { type: "warning", title: "Atualizações", message: "Não foi possível procurar atualizações agora.", detail: `Tente de novo em alguns minutos.\n\n${e?.message || e}` });
+    }
     return;
   }
-  pushState({ checking: false, available: info ? info.version : null });
-  if (!info) {
+  const latest = result?.isUpdateAvailable ? result.updateInfo : null;
+  pushState({ checking: false, available: latest ? latest.version : null });
+  if (!latest) {
     log("[atualização] nenhuma versão nova");
-    if (manual && win) dialog.showMessageBox(win, { type: "info", title: "Atualizações", message: `Você já está com a versão mais recente (${currentVersion()}).` });
+    if (manual) info(`Você já está com a versão mais recente (${app.getVersion()}).`);
     return;
   }
-  log("[atualização] nova versão", info.version);
-  if (!manual && readSettings().skip === info.version) return;
+  log("[atualização] nova versão", latest.version);
+  if (!manual && readSettings().skip === latest.version) return;
   if (!win) return;
+  const size = (latest.files || []).reduce((n, f) => Math.max(n, f.size || 0), 0);
+  const notes = typeof latest.releaseNotes === "string" ? latest.releaseNotes : (latest.releaseNotes || []).map((n) => n.note || "").join("\n");
   const { response } = await dialog.showMessageBox(win, {
     type: "info", title: "Atualização disponível",
-    message: `O MediaTools ${info.version} está disponível (você tem o ${currentVersion()}).`,
-    detail: `${updater.summarize(info.notes)}\n\nA atualização é baixada e instalada pelo próprio programa (cerca de ${Math.round((info.size || 0) / 1048576)} MB). O MediaTools fecha e abre de novo sozinho, em poucos segundos.`,
+    message: `O MediaTools ${latest.version} está disponível (você tem o ${app.getVersion()}).`,
+    detail: `${summarize(notes)}\n\nO MediaTools baixa a atualização${size ? ` (cerca de ${Math.round(size / 1048576)} MB)` : ""}, fecha e mostra o instalador com o progresso. No fim, abre de novo sozinho.`,
     buttons: ["Atualizar agora", "Mais tarde", "Pular esta versão", "Ver as novidades"],
     defaultId: 0, cancelId: 1, noLink: true,
   });
-  if (response === 2) { writeSettings({ skip: info.version }); return; }
-  if (response === 3) { shell.openExternal(info.page); return; }
+  if (response === 2) { writeSettings({ skip: latest.version }); return; }
+  if (response === 3) { shell.openExternal(`${RELEASES_PAGE}/tag/desktop-v${latest.version}`); return; }
   if (response !== 0) return;
-  await installUpdate(info);
+  await installUpdate(latest.version);
 }
 
-async function installUpdate(info) {
+async function installUpdate(version) {
   updating = true;
+  const u = getUpdater();
   try {
-    let shown = -1;
-    banner(`Baixando o MediaTools ${info.version}… 0%`);
-    const file = await updater.download(enet.fetch, info, app.getPath("temp"), (frac) => {
-      win?.setProgressBar(frac < 0 ? 2 : frac);
-      const pct = Math.floor(Math.max(0, frac) * 100);
-      if (pct !== shown) { shown = pct; banner(`Baixando o MediaTools ${info.version}… ${pct}%`); }
-    });
+    if (downloaded !== version) {
+      banner(`Baixando o MediaTools ${version}… 0%`);
+      await u.downloadUpdate(); // confere o SHA-512 do latest.yml
+      downloaded = version;
+    }
     win?.setProgressBar(-1);
-    banner(`Instalando o MediaTools ${info.version}… o programa vai fechar e abrir de novo.`);
-    log("[atualização] instalando", file);
-    // /S = silencioso; o instalador fecha o programa, troca os arquivos e abre a versão nova.
-    // A pasta de instalação vem do registro (gravada na instalação anterior).
-    await updater.launchInstaller(spawn, file, ["/S"], {
-      onWait: (n) => { log("[atualização] instalador ocupado, tentativa", n); if (n === 2) banner(`Aguardando o Windows liberar o instalador do MediaTools ${info.version}…`); },
-    });
-    setTimeout(() => app.quit(), 800);
+    banner(`Instalando o MediaTools ${version}… o programa vai fechar e abrir de novo sozinho.`);
+    log("[atualização] instalando", version);
+    // Marca "atualização em andamento": se alguém abrir o programa antes do instalador terminar, ele avisa
+    // em vez de abrir pela metade. O instalador apaga a marca ao terminar.
+    try { fs.writeFileSync(markerFile(), JSON.stringify({ from: app.getVersion(), to: version, at: Date.now() })); } catch { /* ignora */ }
+    // Instalador com a tela de progresso (não silencioso); --updated pula as perguntas e --force-run reabre o app.
+    setTimeout(() => u.quitAndInstall(false, true), 600);
   } catch (e) {
     updating = false;
     win?.setProgressBar(-1);
     banner(null);
-    log("[atualização] falhou:", e.message);
-    if (win) dialog.showMessageBox(win, { type: "error", title: "Atualização", message: "Não foi possível atualizar o MediaTools.", detail: `${e.message}\n\nVocê pode tentar de novo pelo menu Ajuda → Procurar atualizações, ou baixar o instalador na página das versões.` });
+    try { fs.rmSync(markerFile(), { force: true }); } catch { /* ignora */ }
+    const kind = classifyUpdateError(e);
+    log("[atualização] falhou:", kind, e?.message || e);
+    if (win) dialog.showMessageBox(win, {
+      type: "error", title: "Atualização", message: "Não foi possível baixar a atualização do MediaTools.",
+      detail: `${kind === "offline" ? "A conexão com a internet caiu durante o download." : e?.message || e}\n\nTente de novo pelo botão de atualizações (ou F7). Se preferir, baixe o instalador em ${RELEASES_PAGE}.`,
+    });
   }
+}
+
+/**
+ * Antes de abrir: se uma atualização acabou de começar e o instalador ainda está trocando os arquivos,
+ * avisa e fecha (o instalador abre o MediaTools no fim). Devolve true se pode abrir.
+ */
+async function guardUpdateInProgress() {
+  let m = null;
+  try { m = JSON.parse(fs.readFileSync(markerFile(), "utf8")); } catch { return true; }
+  const fresh = m && Date.now() - Number(m.at || 0) < 5 * 60 * 1000;
+  if (!fresh || m.to === app.getVersion() || process.argv.includes("--updated")) {
+    try { fs.rmSync(markerFile(), { force: true }); } catch { /* ignora */ }
+    return true;
+  }
+  const { response } = await dialog.showMessageBox({
+    type: "info", title: "MediaTools",
+    message: `O MediaTools está sendo atualizado para a versão ${m.to}.`,
+    detail: "Aguarde o instalador terminar: o MediaTools abre sozinho em instantes.",
+    buttons: ["OK", "Abrir mesmo assim"], defaultId: 0, cancelId: 0, noLink: true,
+  });
+  if (response === 1) { try { fs.rmSync(markerFile(), { force: true }); } catch { /* ignora */ } return true; }
+  return false;
 }
 
 function buildMenu() {
@@ -271,11 +372,12 @@ function buildMenu() {
   ]));
 }
 
-const LOADING = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0f14;color:#cbd5e1;font:15px system-ui,sans-serif">
-<div style="text-align:center"><div style="width:34px;height:34px;margin:0 auto 14px;border:3px solid #1f2937;border-top-color:#2ee6a6;border-radius:50%;animation:s 1s linear infinite"></div>Abrindo o MediaTools…</div>
+const loadingPage = (text) => `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0f14;color:#cbd5e1;font:15px system-ui,sans-serif">
+<div style="text-align:center"><div style="width:34px;height:34px;margin:0 auto 14px;border:3px solid #1f2937;border-top-color:#2ee6a6;border-radius:50%;animation:s 1s linear infinite"></div>${text}</div>
 <style>@keyframes s{to{transform:rotate(360deg)}}</style></body></html>`)}`;
+const LOADING = loadingPage("Abrindo o MediaTools…");
 
-ipcMain.handle("mt:update-info", () => ({ ...updState, version: currentVersion() }));
+ipcMain.handle("mt:update-info", () => ({ ...updState, version: app.getVersion() }));
 ipcMain.handle("mt:check-updates", () => checkForUpdates(true));
 
 async function start() {
@@ -321,6 +423,11 @@ async function start() {
     });
   });
 
+  if (!(await waitForSiteFiles())) {
+    dialog.showErrorBox("MediaTools", "Os arquivos do MediaTools estão incompletos (pasta mt/ não encontrada).\n\nBaixe e rode o instalador de novo: https://github.com/Arthurrsm/mediatools/releases/latest");
+    app.quit();
+    return;
+  }
   port = await freePort(PREFERRED_PORT);
   log("iniciando servidor na porta", port, "pasta", SERVER_DIR);
   startServer();
@@ -338,5 +445,11 @@ async function start() {
   }
 }
 
-app.on("before-quit", () => { quitting = true; stopServer(); });
+// Ao sair, espera o servidor interno fechar (senão ele pode ficar preso e travar os arquivos na atualização)
+app.on("before-quit", (e) => {
+  quitting = true;
+  if (!server) return;
+  e.preventDefault();
+  stopServer().finally(() => { server = null; app.quit(); });
+});
 app.on("window-all-closed", () => app.quit());
