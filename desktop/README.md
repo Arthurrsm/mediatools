@@ -16,6 +16,10 @@ App para Windows que traz o MediaTools inteiro para o seu computador. As ferrame
 - **Registros:** ficam em `%APPDATA%\MediaTools\logs\mediatools.log`, ou no menu **Ajuda → Abrir pasta de registros** (aperte Alt para mostrar o menu).
 - **Isolamento do site:** o código que liga o yt-dlp às ferramentas (`overlay/LocalYtdlp.tsx`) só entra na cópia temporária usada para gerar `servidor/mt`. O site da Vercel não é alterado.
 
+## Cookies (opcionais)
+
+Se o YouTube ou outro site recusar o acesso sem login (por exemplo, "Sign in to confirm you're not a bot"), o servidor local primeiro tenta outros clientes do yt-dlp, sem cookies. Se nenhum funcionar, a tela do Processador de vídeos por link oferece adicionar os cookies do navegador: um arquivo `cookies.txt` (formato Netscape) ou o JSON exportado por extensões como Cookie-Editor, ou a leitura direta do navegador (`--cookies-from-browser`). Eles ficam em `%APPDATA%\mediatools-local\cookies.txt` (pasta de dados do aplicativo), nunca saem do computador e só são usados quando o site bloquear. Para remover, use "Cookies → Remover" na própria ferramenta.
+
 ## Gerar o instalador
 
 Requisitos: Node.js 22, as dependências do MediaTools instaladas na raiz do repositório (`npm install`) e o [NSIS 3](https://nsis.sourceforge.io). No Linux, o NSIS se instala com `apt install nsis`.

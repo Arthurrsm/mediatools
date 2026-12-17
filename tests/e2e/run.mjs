@@ -284,6 +284,21 @@ const cases = [
     },
     exportAfter: "[data-testid=ve-download]",
     check: ([f]) => { const p = probe(f); assert(vstream(p).codec_name === "h264" && vstream(p).width === 640, `vídeo ${vstream(p).codec_name}`); assert(astream(p), "áudio"); assert(dur(p) > 11, `duração ${dur(p)}`); } },
+  { route: "/video/editor", name: "fundo transparente → WebM com alfa", files: [], waitInfo: false, noRun: true, count: 1, timeout: 300000,
+    setup: async (p) => {
+      await p.waitForSelector("[data-testid=ve-canvas]");
+      await p.getByTestId("ve-transparent").click();
+      await p.getByTestId("ve-library").getByRole("tab", { name: "Texto" }).click(); await p.getByTestId("ve-text-card").first().click();
+    },
+    after: async (p) => {
+      await p.getByTestId("ve-export-open").click();
+      assert(await p.locator("[data-testid=ve-export] select").first().inputValue() === "webm", "WebM por padrão");
+      await p.getByTestId("ve-export-run").click();
+      await p.waitForSelector("[data-testid=ve-export-done], [data-testid=ve-export] p.text-danger", { timeout: 300000 });
+      assert(await p.getByTestId("ve-export-done").count() === 1, "exportação concluída");
+    },
+    exportAfter: "[data-testid=ve-download]",
+    check: ([f]) => { const v = vstream(probe(f)); assert(["vp9", "vp8"].includes(v.codec_name) && v.tags?.alpha_mode === "1", `alfa ${v.codec_name} ${JSON.stringify(v.tags)}`); } },
   { route: "/image/thumbnail", name: "exportar", files: [], waitInfo: false, noRun: true, exportBtn: "[data-testid=export]", count: 1, check: ([f]) => { const v = vstream(probe(f)); assert(v.width === 1280 && v.height === 720, "1280x720"); } },
   { route: "/media/analyzer", name: "análise", files: ["with_subs.mkv"], waitInfo: false, noRun: true, wait: "[data-testid=analysis]", after: async (p) => { const t = await p.textContent("main"); assert(t.includes("h264") && t.includes("Legenda") && t.includes("640 × 360"), "dados"); }, count: 0 },
   // Links (servidor de fixtures local)

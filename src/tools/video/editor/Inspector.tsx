@@ -416,7 +416,9 @@ export function SequenceInspector({ seq, update }: { seq: Sequence; update: (pat
       <Row label="Formato"><Select value={asp} onChange={(v) => { const a = ASPECTS.find((x) => x.id === v); if (a) update({ w: a.w, h: a.h }); }} options={[...ASPECTS.map((a) => ({ value: a.id as string, label: a.label })), ...(asp === "custom" ? [{ value: "custom", label: `Personalizado ${seq.w}×${seq.h}` }] : [])]} /></Row>
       <Row label="Tamanho"><div className="flex items-center gap-1"><input type="number" className="field !py-1 w-20 text-xs" value={seq.w} onChange={(e) => update({ w: Math.max(16, Math.min(7680, Number(e.target.value) || 16)) }, "seqw")} aria-label="Largura" /> × <input type="number" className="field !py-1 w-20 text-xs" value={seq.h} onChange={(e) => update({ h: Math.max(16, Math.min(4320, Number(e.target.value) || 16)) }, "seqh")} aria-label="Altura" /></div></Row>
       <Row label="Quadros/s"><Select value={seq.fps} onChange={(v) => update({ fps: v })} options={[24, 25, 30, 50, 60].map((f) => ({ value: f, label: `${f} fps` }))} /></Row>
-      <Row label="Fundo"><Color label="Cor de fundo" value={seq.bg} onChange={(v) => update({ bg: v }, "seqbg")} /></Row>
+      <Row label="Fundo"><div className="flex flex-wrap items-center gap-3">{!seq.transparent && <Color label="Cor de fundo" value={seq.bg} onChange={(v) => update({ bg: v }, "seqbg")} />}
+        <Checkbox checked={!!seq.transparent} onChange={(v) => update({ transparent: v })} label={<span data-testid="ve-transparent">Transparente</span>} /></div></Row>
+      {seq.transparent && <p className="rounded-lg border border-brand/40 bg-brand/10 p-2 text-[11px]">Fundo transparente: o xadrez na prévia indica as áreas sem imagem. Exporte em <strong>WebM</strong> (VP9/VP8 com canal alfa) ou tire uma foto do quadro em PNG para manter a transparência. MP4, MOV e GIF saem com fundo preto.</p>}
       <p className="text-[11px] text-muted">Selecione um clipe para editar posição, efeitos, máscaras, animações, velocidade e áudio. Atalhos: Espaço toca/pausa, S divide, Delete apaga, Shift+Delete apaga e fecha o buraco, Ctrl+Z desfaz, ←/→ andam um quadro.</p>
     </div>
   );

@@ -2,7 +2,7 @@
 // Uso pessoal: o servidor escuta apenas em 127.0.0.1 (não fica acessível na rede).
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, createReadStream, statSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, createReadStream, statSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +27,62 @@ const certArgs = isWin && process.env.MEDIATOOLS_CERTIFI !== "1" ? ["--compat-op
 // que está rodando este servidor; se o Deno estiver instalado, o yt-dlp também o usa.
 const jsArgs = ["--js-runtimes", `node:${process.execPath}`];
 
+// ── Cookies (opcionais) ─────────────────────────────────────────────────────
+// Só usados quando um site recusa o acesso sem login (ex.: verificação anti-robô do YouTube) e o
+// usuário escolheu adicioná-los. Ficam na pasta de dados do aplicativo, nunca saem do computador.
+const DATA = process.env.MT_DATA || join(ROOT, "dados");
+const COOKIE_FILE = join(DATA, "cookies.txt");
+const COOKIE_CFG = join(DATA, "cookies.json");
+const BROWSERS = ["firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium", "whale"];
+function cookieCfg() {
+  try { const c = JSON.parse(readFileSync(COOKIE_CFG, "utf8")); if (c.mode === "file" && existsSync(COOKIE_FILE)) return c; if (c.mode === "browser" && BROWSERS.includes(c.browser)) return c; } catch { /* sem configuração */ }
+  return { mode: "none" };
+}
+function cookieArgs() {
+  const c = cookieCfg();
+  return c.mode === "file" ? ["--cookies", COOKIE_FILE] : c.mode === "browser" ? ["--cookies-from-browser", c.browser] : [];
+}
+/** Aceita cookies.txt (formato Netscape) ou o JSON exportado por extensões (Cookie-Editor, EditThisCookie). */
+function toNetscape(text) {
+  const t = String(text || "").replace(/^\uFEFF/, "").trim();
+  if (t.startsWith("[") || t.startsWith("{")) {
+    let arr; try { arr = JSON.parse(t); } catch { return null; }
+    if (!Array.isArray(arr)) arr = arr.cookies;
+    if (!Array.isArray(arr)) return null;
+    const lines = arr.filter((c) => c && c.name !== undefined && c.domain).map((c) => {
+      const dom = String(c.domain), exp = Math.round(Number(c.expirationDate ?? c.expires ?? 0)) || 0;
+      return [c.httpOnly ? `#HttpOnly_${dom}` : dom, dom.startsWith(".") ? "TRUE" : "FALSE", c.path || "/", c.secure ? "TRUE" : "FALSE", exp > 0 ? exp : 0, c.name, c.value ?? ""].join("\t");
+    });
+    return lines.length ? `# Netscape HTTP Cookie File\n${lines.join("\n")}\n` : null;
+  }
+  const ok = t.split(/\r?\n/).filter((l) => l && (!l.startsWith("#") || l.startsWith("#HttpOnly_"))).filter((l) => l.split("\t").length >= 7);
+  return ok.length ? `# Netscape HTTP Cookie File\n${ok.join("\n")}\n` : null;
+}
+function cookieStatus() {
+  const c = cookieCfg();
+  let count = 0; if (c.mode === "file") try { count = readFileSync(COOKIE_FILE, "utf8").split("\n").filter((l) => l.includes("\t")).length; } catch { /* ignora */ }
+  return { mode: c.mode, browser: c.browser, count, updated: c.updated };
+}
+function saveCookies(b) {
+  mkdirSync(DATA, { recursive: true });
+  preferCookies = false;
+  if (b?.mode === "none") { rmSync(COOKIE_FILE, { force: true }); rmSync(COOKIE_CFG, { force: true }); return [200, cookieStatus()]; }
+  if (b?.mode === "browser") {
+    if (!BROWSERS.includes(b.browser)) return [400, { error: "Navegador inválido." }];
+    rmSync(COOKIE_FILE, { force: true });
+    writeFileSync(COOKIE_CFG, JSON.stringify({ mode: "browser", browser: b.browser, updated: Date.now() }));
+    return [200, cookieStatus()];
+  }
+  if (b?.mode === "file") {
+    const txt = toNetscape(b.text);
+    if (!txt) return [400, { error: "Não reconheci os cookies. Use o arquivo cookies.txt (formato Netscape) ou o JSON exportado por uma extensão como \"Get cookies.txt LOCALLY\" ou \"Cookie-Editor\"." }];
+    writeFileSync(COOKIE_FILE, txt, { mode: 0o600 });
+    writeFileSync(COOKIE_CFG, JSON.stringify({ mode: "file", updated: Date.now() }));
+    return [200, cookieStatus()];
+  }
+  return [400, { error: "Pedido inválido." }];
+}
+
 /** Executa um programa (sem shell: argumentos nunca são interpretados como comandos). */
 function run(cmd, args) {
   return new Promise((resolve) => {
@@ -50,21 +106,26 @@ function checkUrl(raw) {
 
 // O YouTube às vezes recusa pedidos de um IP com "Sign in to confirm you're not a bot … use --cookies".
 // Não é preciso cookie: tentar com outros clientes do YouTube costuma liberar. Sem login, sem cookies.
-const BOT_CHECK = /not a bot|cookies-from-browser|--cookies|Sign in to confirm|confirme que você não é um robô/i;
-const YT_CLIENTS = [null, "tv_simply,web_safari,mweb", "android_vr,tv,web_embedded", "visionos,ios"];
-const clientArgs = (i) => (YT_CLIENTS[i] ? ["--extractor-args", `youtube:player_client=${YT_CLIENTS[i]}`] : []);
+const BOT_CHECK = /not a bot|cookies-from-browser|--cookies|Sign in to confirm|confirme que você não é um robô|login required|requires authentication|rate-limit reached/i;
+const YT_CLIENTS = [null, "tv_simply,web_safari,mweb", "android_vr,tv,web_embedded", "visionos,ios", "cookies"];
+const COOKIES = YT_CLIENTS.indexOf("cookies");
+/** Argumentos de cada tentativa: clientes alternativos do YouTube e, por último, os cookies (se o usuário os adicionou). */
+const clientArgs = (i) => (i === COOKIES ? cookieArgs() : YT_CLIENTS[i] ? ["--extractor-args", `youtube:player_client=${YT_CLIENTS[i]}`] : []);
 const isYoutube = (u) => { try { return /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(new URL(u).hostname); } catch { return false; } };
 /** Cliente que funcionou na última vez (as informações e o download usam o mesmo). */
 let goodClient = 0;
-const clientOrder = () => [goodClient, ...YT_CLIENTS.keys()].filter((v, i, a) => a.indexOf(v) === i);
+/** Os cookies já liberaram um download nesta sessão: passam a ser tentados primeiro. */
+let preferCookies = false;
+const hasCookies = () => cookieCfg().mode !== "none";
+const clientOrder = (youtube = true) => (youtube ? [...(preferCookies ? [COOKIES] : []), goodClient, ...YT_CLIENTS.keys()] : preferCookies ? [COOKIES, 0] : [0, COOKIES])
+  .filter((v, i, a) => a.indexOf(v) === i && (v !== COOKIES || hasCookies()));
 
-const BOT_MESSAGE = "O YouTube bloqueou temporariamente os pedidos vindos da sua internet (verificação anti-robô). "
-  + "O MediaTools já tentou outros modos de acesso, sem cookies, e nenhum foi aceito agora. Isso não é falta de configuração do aplicativo: "
-  + "costuma acontecer com VPN, proxy, rede compartilhada ou muitos downloads seguidos. Desligue a VPN/proxy se houver, espere alguns minutos "
-  + "e tente de novo; também ajuda usar Ajuda → Atualizar o yt-dlp agora (o menu aparece com Alt).";
+const botMessage = () => (hasCookies()
+  ? "O site recusou o acesso mesmo com os cookies adicionados (verificação anti-robô ou login). Os cookies podem ter expirado: exporte de novo, com a conta conectada no navegador, e substitua abaixo. Se usar VPN ou proxy, desligue e tente de novo."
+  : "O site recusou o acesso sem login (verificação anti-robô). O MediaTools já tentou outros modos de acesso sem cookies. Você pode adicionar os cookies do seu navegador abaixo para liberar, ou esperar alguns minutos e tentar de novo (desligue VPN/proxy, se houver).");
 
 function lastError(text) {
-  if (BOT_CHECK.test(text)) return BOT_MESSAGE;
+  if (BOT_CHECK.test(text)) return botMessage();
   if (/CERTIFICATE_VERIFY_FAILED/.test(text)) {
     return "Erro de certificado HTTPS. Geralmente é causado por antivírus com verificação de HTTPS, proxy da rede ou relógio do Windows errado. Veja a seção “Erro de certificado” no README.";
   }
@@ -151,10 +212,10 @@ function startDownload(opts) {
 async function runDownload(job, opts) {
   const segLen = Number.isFinite(opts.start) && Number.isFinite(opts.end) ? opts.end - opts.start : null;
   const toFfmpeg = ffmpegProgress(job, segLen, "Baixando e recortando");
-  const order = isYoutube(opts.url) ? clientOrder() : [0];
+  const order = clientOrder(isYoutube(opts.url));
   let code = -1;
   for (const [n, client] of order.entries()) {
-    if (n > 0) { job.stage = "O YouTube recusou o acesso; tentando outro modo…"; job.log.push(`[MediaTools] tentando player_client=${YT_CLIENTS[client]}`); }
+    if (n > 0) { job.stage = client === COOKIES ? "Acesso recusado; tentando com os seus cookies…" : "O YouTube recusou o acesso; tentando outro modo…"; job.log.push(`[MediaTools] nova tentativa: ${YT_CLIENTS[client]}`); }
     const from = job.log.length;
     code = await runInJob(job, YTDLP, downloadArgs(opts, job.dir, client), (line) => {
       if (line.startsWith("PROG ")) {
@@ -167,11 +228,11 @@ async function runDownload(job, opts) {
       else toFfmpeg(line);
     });
     if (job.status !== "running") return;
-    if (code === 0) { if (order.length > 1) goodClient = client; break; }
+    if (code === 0) { if (client === COOKIES) preferCookies = true; else if (order.length > 1 && isYoutube(opts.url)) goodClient = client; break; }
     if (code === -1 || !BOT_CHECK.test(job.log.slice(from).join("\n"))) break;
   }
   if (code === -1) return failJob(job, "Não foi possível executar o yt-dlp. Veja o README.");
-  if (code !== 0) return failJob(job, lastError(job.log.join("\n")));
+  if (code !== 0) { const all = job.log.join("\n"); job.needsCookies = BOT_CHECK.test(all); return failJob(job, lastError(all)); }
   const files = listOutputs(job.dir).sort((a, b) => b.size - a.size).slice(0, 1);
   if (!files.length) return failJob(job, "O download terminou, mas nenhum arquivo foi gerado.");
   finishJob(job, files);
@@ -241,14 +302,14 @@ async function linkInfo(raw) {
 /** Informações pelo yt-dlp, no formato que a ferramenta de link do MediaTools entende (kind "ytdlp"). */
 async function ytdlpInfo(url) {
   let r;
-  for (const client of isYoutube(url) ? clientOrder() : [0]) {
+  for (const client of clientOrder(isYoutube(url))) {
     r = await run(YTDLP, ["-J", "--no-playlist", "--no-warnings", ...certArgs, ...jsArgs, ...clientArgs(client), url]);
-    if (r.code === 0) { if (isYoutube(url)) goodClient = client; break; }
+    if (r.code === 0) { if (client === COOKIES) preferCookies = true; else if (isYoutube(url)) goodClient = client; break; }
     if (r.code === -1 || !BOT_CHECK.test(r.err)) break;
     console.log(`[yt-dlp] verificação anti-robô do YouTube; tentando outro cliente (${YT_CLIENTS[client] ?? "padrão"} falhou)`);
   }
   if (r.code === -1) return [500, { error: "O yt-dlp não foi encontrado. Rode o instalador de novo." }];
-  if (r.code !== 0) return [422, { error: lastError(r.err) }];
+  if (r.code !== 0) return [422, { error: lastError(r.err), needsCookies: BOT_CHECK.test(r.err) }];
   let j; try { j = JSON.parse(r.out); } catch { return [500, { error: "Resposta inesperada do yt-dlp." }]; }
   const heights = [...new Set((j.formats || []).filter((f) => f.vcodec && f.vcodec !== "none" && f.height).map((f) => f.height))].sort((a, b) => b - a);
   const yt = j.extractor_key === "Youtube";
@@ -279,10 +340,10 @@ function send(res, status, body, headers = {}) {
   res.writeHead(status, { "content-type": isObj ? "application/json; charset=utf-8" : "text/plain; charset=utf-8", "cache-control": "no-store", ...headers });
   res.end(isObj ? JSON.stringify(body) : body);
 }
-function readJson(req) {
+function readJson(req, limit = 1e5) {
   return new Promise((resolve) => {
     let data = "";
-    req.on("data", (c) => { data += c; if (data.length > 1e5) req.destroy(); });
+    req.on("data", (c) => { data += c; if (data.length > limit) req.destroy(); });
     req.on("end", () => { try { resolve(JSON.parse(data || "{}")); } catch { resolve(null); } });
   });
 }
@@ -308,6 +369,11 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === "/api/link/info") {
     const [status, body] = await linkInfo(u.searchParams.get("url"));
     return send(res, status, body);
+  }
+  if (u.pathname === "/api/cookies") {
+    if (req.method === "GET") return send(res, 200, cookieStatus());
+    if (req.method === "POST") { const [st, body] = saveCookies(await readJson(req, 5e6)); return send(res, st, body); }
+    return send(res, 405, { error: "Método não permitido." });
   }
   if (u.pathname === "/api/link/proxy") return linkProxy(req, res, u.searchParams.get("url"));
 
@@ -342,8 +408,8 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === "/api/job") {
     const job = jobs.get(u.searchParams.get("id") || "");
     if (!job) return send(res, 404, { error: "Tarefa não encontrada." });
-    const { id, status, percent, stage, speed, eta, files, error } = job;
-    return send(res, 200, { id, status, percent, stage, speed, eta, files, error });
+    const { id, status, percent, stage, speed, eta, files, error, needsCookies } = job;
+    return send(res, 200, { id, status, percent, stage, speed, eta, files, error, needsCookies: !!needsCookies });
   }
 
   if (u.pathname === "/api/cancel" && req.method === "POST") {

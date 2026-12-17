@@ -283,7 +283,8 @@ export function clipAt(seq: Sequence, track: string, t: number): Clip | undefine
 export function renderFrame(ctx: Canvas2D, W: number, H: number, t: number, rc: RenderCtx) {
   const { seq, pool } = rc;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; ctx.filter = "none";
-  ctx.fillStyle = seq.bg; ctx.fillRect(0, 0, W, H);
+  if (seq.transparent) ctx.clearRect(0, 0, W, H);
+  else { ctx.fillStyle = seq.bg; ctx.fillRect(0, 0, W, H); }
   const visual = seq.tracks.filter((tr) => tr.kind === "visual");
   for (let ti = visual.length - 1; ti >= 0; ti--) {
     const tr = visual[ti]; if (tr.hidden) continue;

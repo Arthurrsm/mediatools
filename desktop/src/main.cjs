@@ -53,7 +53,7 @@ function startServer() {
     cwd: SERVER_DIR,
     // ELECTRON_RUN_AS_NODE faz o executável do programa funcionar como Node.js: roda o servidor e
     // também serve de runtime JavaScript para o yt-dlp (necessário para o YouTube).
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", PORT: String(port), MT_TOKEN: TOKEN },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", PORT: String(port), MT_TOKEN: TOKEN, MT_DATA: app.getPath("userData") },
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });

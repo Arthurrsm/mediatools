@@ -684,7 +684,8 @@ function Preview({ rt, seq, time, selected, version, commit, onSelect, children 
     <div className="flex h-[52vh] min-h-[360px] flex-col rounded-card border border-border bg-surface p-2">
       <div ref={box} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-[repeating-conic-gradient(#1a1a1a_0_25%,#222_0_50%)] [background-size:16px_16px]">
         <div className="relative" style={{ width: css.w, height: css.h }}>
-          <canvas ref={canvas} className="block h-full w-full touch-none" data-testid="ve-canvas" onPointerDown={(e) => down(e, "move")}
+          <canvas ref={canvas} className="block h-full w-full touch-none" data-testid="ve-canvas"
+            style={seq.transparent ? { background: "repeating-conic-gradient(#d4d4d8 0 25%, #fafafa 0 50%) 0 0 / 20px 20px" } : undefined} onPointerDown={(e) => down(e, "move")}
             onDoubleClick={() => (document.querySelector("[data-testid=ve-text]") as HTMLTextAreaElement | null)?.focus()} />
           {guides.v && <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-fuchsia-400" />}
           {guides.h && <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-fuchsia-400" />}
@@ -715,7 +716,7 @@ function evalBase(c: Clip, key: "x" | "y" | "scale" | "rot", local: number) {
 // ── Exportação ──────────────────────────────────────────────────────────────
 function ExportDialog({ rt, seq, media, projName, time, onClose }: { rt: Runtime; seq: Sequence; media: Map<string, MediaItem>; projName: string; time: number; onClose: () => void }) {
   const total = seqDuration(seq);
-  const [format, setFormat] = useState<OutFormat>("mp4");
+  const [format, setFormat] = useState<OutFormat>(seq.transparent ? "webm" : "mp4");
   const short0 = Math.min(seq.w, seq.h);
   const [res, setRes] = useState(short0 <= 1080 ? short0 : 1080);
   const [fps, setFps] = useState(seq.fps);
@@ -736,13 +737,15 @@ function ExportDialog({ rt, seq, media, projName, time, onClose }: { rt: Runtime
   const from = range === "markers" && marks ? marks[0] : range === "from" ? time : 0;
   const to = range === "markers" && marks ? marks[1] : total;
   const isAudio = format === "wav" || format === "mp3" || format === "m4a";
+  const alphaOut = !!seq.transparent && format === "webm";
+  useEffect(() => { if (alphaOut && !["auto", "vp9", "vp8"].includes(codec)) setCodec("auto"); }, [alphaOut, codec]);
   const est = isAudio ? (to - from) * (format === "wav" ? 192000 : 32000) : (to - from) * (W * H * fps * { low: 0.04, medium: 0.07, high: 0.11, very_high: 0.18 }[quality]) / 8;
   const run = async () => {
     setErr(null); setResult(null); rt.pause();
     const c = new AbortController(); ctrl.current = c; const t0 = performance.now();
     try {
       setProg({ p: 0, label: "Preparando…" });
-      const blob = await exportSequence(seq, media, rt.files, rt.buffers, rt.images, { format, codec: codec as "auto", width: W, height: H, fps, quality, from, to },
+      const blob = await exportSequence(seq, media, rt.files, rt.buffers, rt.images, { format, codec: codec as "auto", width: W, height: H, fps, quality, from, to, alpha: alphaOut },
         { signal: c.signal, onProgress: (p, label) => setProg((o) => ({ p, label: label ?? o?.label ?? "" })) });
       setResult({ blob, name: `${projName}.${format}`, secs: (performance.now() - t0) / 1000 });
     } catch (e) { if (!isCancelled(e)) setErr(toUserMessage(e)); }
@@ -764,9 +767,12 @@ function ExportDialog({ rt, seq, media, projName, time, onClose }: { rt: Runtime
             <label className="block space-y-1"><span className="text-xs text-muted">Resolução</span><Select value={res} onChange={setRes} options={resOptions.map((r) => ({ value: r, label: `${r === short ? "Original" : r === 2160 ? "4K" : r === 1440 ? "2K" : `${r}p`} · ${Math.round(seq.w * r / short / 2) * 2}×${Math.round(seq.h * r / short / 2) * 2}` }))} /></label>
             <label className="block space-y-1"><span className="text-xs text-muted">Quadros por segundo</span><Select value={fps} onChange={setFps} options={[24, 25, 30, 50, 60].map((f) => ({ value: f, label: `${f} fps` }))} /></label>
             <label className="block space-y-1"><span className="text-xs text-muted">Qualidade</span><Select value={quality} onChange={setQuality} options={[{ value: "low", label: "Baixa (menor arquivo)" }, { value: "medium", label: "Média" }, { value: "high", label: "Alta" }, { value: "very_high", label: "Máxima" }]} /></label>
-            {format !== "gif" && <label className="block space-y-1"><span className="text-xs text-muted">Codec</span><Select value={codec} onChange={setCodec} options={[{ value: "auto", label: "Automático" }, ...(codecs ?? []).filter((c) => format === "webm" ? ["vp9", "av1", "vp8"].includes(c) : ["avc", "hevc", "av1", "vp9"].includes(c)).map((c) => ({ value: c, label: codecLabel[c] ?? c }))]} /></label>}
+            {format !== "gif" && <label className="block space-y-1"><span className="text-xs text-muted">Codec</span><Select value={codec} onChange={setCodec} options={[{ value: "auto", label: "Automático" }, ...(codecs ?? []).filter((c) => format === "webm" ? (alphaOut ? ["vp9", "vp8"] : ["vp9", "av1", "vp8"]).includes(c) : ["avc", "hevc", "av1", "vp9"].includes(c)).map((c) => ({ value: c, label: codecLabel[c] ?? c }))]} /></label>}
           </div>
         )}
+        {seq.transparent && !isAudio && (alphaOut
+          ? <p className="rounded-lg border border-brand/40 bg-brand/10 p-2 text-xs" data-testid="ve-alpha-note">Fundo transparente: o WebM sai com canal alfa (VP9 ou VP8). Funciona em editores como Premiere, After Effects, DaVinci Resolve, OBS e nos navegadores.</p>
+          : <p className="rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs">Este formato não guarda transparência: o fundo vai sair preto. Para manter o fundo transparente, escolha <strong>WebM</strong>.</p>)}
         <label className="block space-y-1"><span className="text-xs text-muted">Trecho</span>
           <Select value={range} onChange={(v) => setRange(v as typeof range)} options={[{ value: "all", label: `Tudo (${total.toFixed(1)} s)` }, ...(marks ? [{ value: "markers", label: `Entre o 1º e o último marcador (${(marks[1] - marks[0]).toFixed(1)} s)` }] : []), { value: "from", label: `Do cursor até o fim (${Math.max(0, total - time).toFixed(1)} s)` }]} />
         </label>

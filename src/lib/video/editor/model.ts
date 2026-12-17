@@ -95,6 +95,8 @@ export interface Transition { id: string; track: string; after: string; dur: num
 export interface Sequence {
   id: string; name: string;
   w: number; h: number; fps: number; bg: string;
+  /** Fundo transparente (canal alfa): a prévia mostra um xadrez e o WebM sai com transparência. */
+  transparent?: boolean;
   tracks: Track[]; // ordem de exibição de cima para baixo; visuais de cima ficam na frente
   clips: Clip[];
   transitions: Transition[];

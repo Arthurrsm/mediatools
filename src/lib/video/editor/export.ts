@@ -20,6 +20,8 @@ export type OutFormat = "mp4" | "webm" | "mov" | "gif" | "wav" | "mp3" | "m4a" |
 export type QualityId = "low" | "medium" | "high" | "very_high";
 export interface ExportOpts {
   format: OutFormat; codec: "auto" | VideoCodec; width: number; height: number; fps: number; quality: QualityId; from: number; to: number;
+  /** Mantém a transparência (só WebM, com VP9/VP8). */
+  alpha?: boolean;
 }
 const Q = { low: QUALITY_LOW, medium: QUALITY_MEDIUM, high: QUALITY_HIGH, very_high: QUALITY_VERY_HIGH };
 
@@ -133,11 +135,13 @@ export async function exportSequence(
   const isGif = o.format === "gif";
   const container = isGif ? "webm" : o.format;
   const format = container === "mp4" ? new Mp4OutputFormat({ fastStart: "in-memory" }) : container === "mov" ? new MovOutputFormat({ fastStart: "in-memory" }) : new WebMOutputFormat();
-  const candidates: VideoCodec[] = o.codec !== "auto" ? [o.codec] : container === "webm" ? ["vp9", "av1", "vp8"] : ["avc", "hevc", "av1", "vp9"];
+  const alpha = !!o.alpha && container === "webm" && !isGif;
+  const candidates: VideoCodec[] = alpha ? (o.codec === "vp8" || o.codec === "vp9" ? [o.codec] : ["vp9", "vp8"])
+    : o.codec !== "auto" ? [o.codec] : container === "webm" ? ["vp9", "av1", "vp8"] : ["avc", "hevc", "av1", "vp9"];
   const vcodec = await getFirstEncodableVideoCodec(candidates.filter((c) => format.getSupportedVideoCodecs().includes(c)), { width: W, height: H });
   if (!vcodec) throw new AppError(`Seu navegador não consegue codificar ${o.codec === "auto" ? "vídeo" : o.codec.toUpperCase()} em ${W}×${H} neste formato. Tente outra resolução, outro codec ou WebM.`);
   const output = new Output({ format, target: new BufferTarget() });
-  const vsrc = new CanvasSource(canvas, { codec: vcodec, bitrate: Q[o.quality], keyFrameInterval: 2, latencyMode: "quality" });
+  const vsrc = new CanvasSource(canvas, { codec: vcodec, bitrate: Q[o.quality], keyFrameInterval: 2, latencyMode: "quality", alpha: alpha ? "keep" : "discard" });
   output.addVideoTrack(vsrc, { frameRate: o.fps });
 
   let asrc: AudioBufferSource | null = null;

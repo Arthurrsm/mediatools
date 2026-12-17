@@ -16,6 +16,7 @@ import { useJob } from "@/hooks/useJob";
 import { formatDuration } from "@/lib/format";
 import { AppError, CancelledError } from "@/lib/errors";
 import type { OutputFile } from "@/lib/engine/engine";
+import LocalCookies, { needsCookies } from "./LocalCookies";
 
 export interface YtdlpInfo {
   url: string;
@@ -141,6 +142,7 @@ export default function LocalYtdlp({ info, variant }: { info: YtdlpInfo; variant
             {info.extractor && <div><dt className="inline text-muted">Site: </dt><dd className="inline">{info.extractor}</dd></div>}
             {info.heights.length > 0 && <div><dt className="inline text-muted">Qualidades disponíveis: </dt><dd className="inline">{info.heights.map((h) => `${h}p`).join(", ")}</dd></div>}
             <div><dt className="inline text-muted">Download: </dt><dd className="inline">yt-dlp + FFmpeg no seu computador</dd></div>
+            <div className="pt-1"><LocalCookies compact open={false} /></div>
           </dl>
         </div>
       </Section>
@@ -178,6 +180,7 @@ export default function LocalYtdlp({ info, variant }: { info: YtdlpInfo; variant
 
       <JobStatus job={job} onRun={run} runLabel={trim ? "Baixar trecho" : "Baixar vídeo"} disabled={trim && (!duration || end - start < 0.1)}
         hint="O arquivo é baixado pelo yt-dlp no seu computador, sem limite de tamanho." />
+      {job.status === "error" && needsCookies(job.error) && <LocalCookies onSaved={run} />}
       {job.result && <Results items={job.result} />}
     </>
   );
