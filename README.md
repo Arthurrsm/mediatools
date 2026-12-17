@@ -21,7 +21,7 @@ O planejamento técnico, os limites da Vercel e a matriz de viabilidade completa
 | Ferramentas de vídeo, áudio, legendas e imagem | Todas, processadas no próprio navegador | As mesmas, também no seu computador (as que não precisam de internet funcionam offline) |
 | "Vídeo por link" e "Recortar por link" | Só links diretos de arquivos de mídia (`.mp4`, `.webm`, `.m3u8`, `.mpd`…) | Também páginas de vídeo (YouTube, Vimeo, TikTok, Instagram e [outros sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)), com o **yt-dlp** e o **FFmpeg** nativos |
 | Tamanho dos arquivos | Limitado pela memória do navegador (até ~2 GB no computador, ~400 MB no celular) | Downloads por link sem limite de tamanho (o arquivo é baixado pelo yt-dlp, não pelo navegador) |
-| Atualização | Automática: o site é sempre a versão mais recente | O app avisa quando sai uma versão nova e se atualiza sozinho (a partir da 1.0.4). O yt-dlp se atualiza uma vez por dia |
+| Atualização | Automática: o site é sempre a versão mais recente | O app avisa quando sai uma versão nova e se atualiza sozinho (a partir da 1.0.4). O yt-dlp se atualiza sozinho a cada abertura do app |
 
 Em resumo: use a versão online para o dia a dia sem instalar nada. Use o app para Windows quando precisar baixar ou recortar vídeos de sites como o YouTube, ou arquivos muito grandes.
 

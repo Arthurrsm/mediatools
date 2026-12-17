@@ -55,20 +55,23 @@ for (const dir of ["src/app/api", "src/app/og", "src/app/robots.ts", "src/app/si
 // o servidor local responde kind "ytdlp" para páginas de vídeo e o componente LocalYtdlp cuida do resto.
 cpSync(join(app, "overlay", "LocalYtdlp.tsx"), join(work, "src", "tools", "link", "LocalYtdlp.tsx"));
 cpSync(join(app, "overlay", "LocalCookies.tsx"), join(work, "src", "tools", "link", "LocalCookies.tsx"));
+cpSync(join(app, "overlay", "LocalYtdlpUpdate.tsx"), join(work, "src", "tools", "link", "LocalYtdlpUpdate.tsx"));
 edit("src/tools/link/LinkTool.tsx", (s) => {
   const out = s
-    .replace('import type { LinkInfo } from "@/app/api/link/info/route";', 'import type { LinkInfo } from "@/app/api/link/info/route";\nimport LocalYtdlp, { type YtdlpInfo } from "./LocalYtdlp";\nimport LocalCookies, { needsCookies } from "./LocalCookies";')
+    .replace('import type { LinkInfo } from "@/app/api/link/info/route";', 'import type { LinkInfo } from "@/app/api/link/info/route";\nimport LocalYtdlp, { type YtdlpInfo } from "./LocalYtdlp";\nimport LocalCookies, { needsCookies } from "./LocalCookies";\nimport LocalYtdlpUpdate from "./LocalYtdlpUpdate";')
     // Bloqueio por falta de login (ex.: anti-robô do YouTube) ao analisar o link: oferece adicionar os cookies
+    // Aviso de atualização do yt-dlp (a cada abertura do aplicativo), no topo da ferramenta
+    .replace('<Section title="1. Link">', '<Section title="1. Link">\n        <LocalYtdlpUpdate />')
     .replace('{error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}', '{error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}\n        {error && needsCookies(error) && <LocalCookies onSaved={analyze} />}')
     .replace("{info && (\n        <Section title=\"2. Informações\">", "{info && (info.kind as string) === \"ytdlp\" && <LocalYtdlp key={info.url} info={info as unknown as YtdlpInfo} variant={variant} />}\n      {info && (info.kind as string) !== \"ytdlp\" && (\n        <Section title=\"2. Informações\">")
     .replaceAll("{info?.downloadable && !encrypted && (", "{info?.downloadable && (info.kind as string) !== \"ytdlp\" && !encrypted && (")
     .replace("link do YouTube/Vimeo (somente informações)", "link do YouTube, Vimeo, TikTok, Instagram…");
-  if ((out.match(/!== "ytdlp"/g) || []).length !== 3 || !out.includes("<LocalYtdlp ") || !out.includes("<LocalCookies ")) throw new Error("LinkTool.tsx mudou: revise o script.");
+  if ((out.match(/!== "ytdlp"/g) || []).length !== 3 || !out.includes("<LocalYtdlp ") || !out.includes("<LocalCookies ") || !out.includes("<LocalYtdlpUpdate />")) throw new Error("LinkTool.tsx mudou: revise o script.");
   return out;
 });
 const linkText = {
   "link-processor": ["Cole o link de um vídeo do YouTube, Vimeo, TikTok, Instagram e outros sites (ou de um arquivo direto/playlist HLS), escolha qualidade e formato e baixe inteiro ou só um trecho.",
-    "Versão local: páginas de vídeo são baixadas pelo yt-dlp e pelo FFmpeg do seu computador, em até 4K, sem limite de tamanho. Mantenha o yt-dlp atualizado (o programa atualiza sozinho uma vez por dia)."],
+    "Versão local: páginas de vídeo são baixadas pelo yt-dlp e pelo FFmpeg do seu computador, em até 4K, sem limite de tamanho. O yt-dlp se atualiza sozinho toda vez que o aplicativo abre."],
   "link-cutter": ["Cole o link de um vídeo (YouTube, Vimeo, TikTok, Instagram… ou arquivo direto), marque o início e o fim e baixe só esse trecho em MP4, MKV, WebM, MP3 ou M4A.",
     "Versão local: o yt-dlp baixa só o trecho escolhido e o FFmpeg corta no frame exato."],
 };

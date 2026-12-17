@@ -96,6 +96,27 @@ function run(cmd, args) {
   });
 }
 
+// ── Atualização do yt-dlp a cada abertura do aplicativo ─────────────────────
+// Os sites mudam com frequência e o yt-dlp acompanha. Downloads e análises esperam a atualização terminar
+// (no Windows o yt-dlp.exe não pode ser trocado enquanto está em uso).
+const ytdlpUpd = { state: "idle", version: "", message: "", at: 0 };
+let ytdlpReady = Promise.resolve();
+function updateYtdlpOnStart() {
+  if (process.env.MT_YTDLP_AUTOUPDATE === "0" || !existsSync(localBin("yt-dlp"))) return;
+  Object.assign(ytdlpUpd, { state: "updating", message: "Atualizando o yt-dlp…", at: Date.now() });
+  ytdlpReady = (async () => {
+    const timeout = new Promise((r) => setTimeout(() => r({ code: -2, out: "", err: "tempo esgotado" }), 120000));
+    const r = await Promise.race([run(YTDLP, ["-U", ...certArgs]), timeout]);
+    const text = `${r.out}\n${r.err}`;
+    const ver = (await run(YTDLP, ["--version"])).out.trim();
+    const updated = /Updated yt-dlp to|Updating to/i.test(text);
+    if (r.code === 0 || /up to date/i.test(text)) Object.assign(ytdlpUpd, { state: "done", version: ver, message: updated ? `yt-dlp atualizado para a versão ${ver}.` : `yt-dlp já está na versão mais recente (${ver}).` });
+    else Object.assign(ytdlpUpd, { state: "error", version: ver, message: `Não foi possível atualizar o yt-dlp agora (versão atual: ${ver || "desconhecida"}). Os downloads continuam funcionando.` });
+    ytdlpUpd.at = Date.now();
+    console.log(`[yt-dlp -U] ${text.trim().split(/\r?\n/).slice(-2).join(" | ")}`);
+  })();
+}
+
 function checkUrl(raw) {
   try {
     const u = new URL(String(raw || "").trim());
@@ -220,6 +241,8 @@ function startDownload(opts) {
 async function runDownload(job, opts) {
   const segLen = Number.isFinite(opts.start) && Number.isFinite(opts.end) ? opts.end - opts.start : null;
   const toFfmpeg = ffmpegProgress(job, segLen, "Baixando e recortando");
+  if (ytdlpUpd.state === "updating") job.stage = "Aguardando a atualização do yt-dlp…";
+  await ytdlpReady;
   const order = clientOrder(isYoutube(opts.url));
   let code = -1;
   for (const [n, client] of order.entries()) {
@@ -309,6 +332,7 @@ async function linkInfo(raw) {
 }
 /** Informações pelo yt-dlp, no formato que a ferramenta de link do MediaTools entende (kind "ytdlp"). */
 async function ytdlpInfo(url) {
+  await ytdlpReady;
   let r, errs = "";
   for (const client of clientOrder(isYoutube(url))) {
     r = await run(YTDLP, ["-J", "--no-playlist", "--no-warnings", ...certArgs, ...jsArgs, ...clientArgs(client), url]);
@@ -379,6 +403,7 @@ const server = http.createServer(async (req, res) => {
     const [status, body] = await linkInfo(u.searchParams.get("url"));
     return send(res, status, body);
   }
+  if (u.pathname === "/api/ytdlp-status") return send(res, 200, ytdlpUpd);
   if (u.pathname === "/api/cookies") {
     if (req.method === "GET") return send(res, 200, cookieStatus());
     if (req.method === "POST") { const [st, body] = saveCookies(await readJson(req, 5e6)); return send(res, st, body); }
@@ -449,6 +474,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
+  updateYtdlpOnStart();
   console.log(`\n  MediaTools Local rodando em http://localhost:${PORT}\n  (Ctrl+C para encerrar)\n`);
 });
 

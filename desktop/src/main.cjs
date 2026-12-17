@@ -327,7 +327,7 @@ async function start() {
   try {
     await waitReady();
     win?.loadURL(`http://127.0.0.1:${port}/`);
-    setTimeout(() => updateYtdlp(false), 8000);
+    // O yt-dlp se atualiza a cada abertura pelo próprio servidor local (com aviso nas ferramentas de link)
     // Procura atualizações do programa ao abrir e a cada 6 horas
     setTimeout(() => checkForUpdates(false), 5000);
     setInterval(() => checkForUpdates(false), 6 * 3600 * 1000);

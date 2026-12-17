@@ -6,10 +6,10 @@ Baixe o **MediaTools-Setup-1.0.11.exe** abaixo, em "Assets", e execute. O assist
 
 - Requer Windows 10/11 de 64 bits. Ocupa cerca de 580 MB instalado.
 - O instalador não tem assinatura digital. Se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
-- O yt-dlp se atualiza sozinho uma vez por dia.
+- O yt-dlp se atualiza sozinho toda vez que o aplicativo abre.
 - A partir da 1.0.4, o MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar a qualquer momento pelo botão de versão no topo do aplicativo, pela tecla F7 ou em Ajuda → Procurar atualizações (o menu aparece ao apertar Alt).
 
-**Novidades da 1.0.11:** corrige o erro "No player URL available" no Processador de vídeos por link. Ele aparecia quando o YouTube bloqueava os modos de acesso "TV" e fazia o app parar antes de tentar os outros modos e os cookies. Agora o app tenta todos os modos e, se o YouTube não liberar, explica o motivo e oferece adicionar os cookies.
+**Novidades da 1.0.11:** corrige o erro "No player URL available" no Processador de vídeos por link. Ele aparecia quando o YouTube bloqueava os modos de acesso "TV" e fazia o app parar antes de tentar os outros modos e os cookies. Agora o app tenta todos os modos e, se o YouTube não liberar, explica o motivo e oferece adicionar os cookies. Além disso, o **yt-dlp se atualiza sozinho toda vez que o aplicativo abre**. Enquanto isso, o Processador e o Recortador de vídeos por link mostram o aviso "Atualizando o yt-dlp…", e os downloads começam assim que a atualização termina.
 
 **1.0.10:**
 - **Cookies opcionais no Processador de vídeos por link:** quando o YouTube (ou outro site) recusa o acesso sem login, aparece logo abaixo do erro a opção de adicionar os cookies do navegador: escolha o arquivo cookies.txt (ou o JSON do Cookie-Editor) ou deixe o yt-dlp ler direto do Firefox, Chrome, Edge e outros. Os cookies ficam só no seu computador e só são usados quando o site bloquear. Dá para trocar ou remover em "Cookies" nas informações do vídeo.

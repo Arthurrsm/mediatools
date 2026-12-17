@@ -12,7 +12,7 @@ App para Windows que traz o MediaTools inteiro para o seu computador. As ferrame
   - as rotas `/api/link/*`;
   - os downloads feitos com o yt-dlp.
 - **Runtime JavaScript:** o próprio executável do programa, com `ELECTRON_RUN_AS_NODE=1`, roda o servidor. Ele também serve de runtime JavaScript para o yt-dlp, que precisa de um para o YouTube.
-- **Atualização do yt-dlp:** ele se atualiza sozinho uma vez por dia (`yt-dlp -U`). Também dá para atualizar pelo menu **Ajuda → Atualizar o yt-dlp agora**.
+- **Atualização do yt-dlp:** ele se atualiza sozinho toda vez que o aplicativo abre (`yt-dlp -U`, feito pelo servidor local, com aviso nas ferramentas de link). Também dá para atualizar pelo menu **Ajuda → Atualizar o yt-dlp agora**.
 - **Registros:** ficam em `%APPDATA%\MediaTools\logs\mediatools.log`, ou no menu **Ajuda → Abrir pasta de registros** (aperte Alt para mostrar o menu).
 - **Isolamento do site:** o código que liga o yt-dlp às ferramentas (`overlay/LocalYtdlp.tsx`) só entra na cópia temporária usada para gerar `servidor/mt`. O site da Vercel não é alterado.
 
