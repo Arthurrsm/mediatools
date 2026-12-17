@@ -1,6 +1,6 @@
-## MediaTools para Windows 1.0.10
+## MediaTools para Windows 1.0.11
 
-Baixe o **MediaTools-Setup-1.0.10.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
+Baixe o **MediaTools-Setup-1.0.11.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
 
 **Diferença para a versão online** (<https://mediatools-one.vercel.app>): no app, "Vídeo por link" e "Recortar por link" aceitam páginas do YouTube, Vimeo, TikTok, Instagram e outros sites, sem limite de tamanho, porque usam o yt-dlp e o FFmpeg do seu computador. As demais ferramentas são as mesmas do site. A comparação completa está no [README](https://github.com/Arthurrsm/mediatools#duas-versões-online-e-app-para-windows).
 
@@ -9,7 +9,9 @@ Baixe o **MediaTools-Setup-1.0.10.exe** abaixo, em "Assets", e execute. O assist
 - O yt-dlp se atualiza sozinho uma vez por dia.
 - A partir da 1.0.4, o MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar a qualquer momento pelo botão de versão no topo do aplicativo, pela tecla F7 ou em Ajuda → Procurar atualizações (o menu aparece ao apertar Alt).
 
-**Novidades da 1.0.10:**
+**Novidades da 1.0.11:** corrige o erro "No player URL available" no Processador de vídeos por link. Ele aparecia quando o YouTube bloqueava os modos de acesso "TV" e fazia o app parar antes de tentar os outros modos e os cookies. Agora o app tenta todos os modos e, se o YouTube não liberar, explica o motivo e oferece adicionar os cookies.
+
+**1.0.10:**
 - **Cookies opcionais no Processador de vídeos por link:** quando o YouTube (ou outro site) recusa o acesso sem login, aparece logo abaixo do erro a opção de adicionar os cookies do navegador: escolha o arquivo cookies.txt (ou o JSON do Cookie-Editor) ou deixe o yt-dlp ler direto do Firefox, Chrome, Edge e outros. Os cookies ficam só no seu computador e só são usados quando o site bloquear. Dá para trocar ou remover em "Cookies" nas informações do vídeo.
 - **Editor de vídeo com fundo transparente:** marque "Transparente" em Fundo (painel da linha do tempo) e exporte em WebM: o vídeo sai com canal alfa (VP9/VP8), pronto para usar sobre outros vídeos no Premiere, After Effects, DaVinci Resolve, OBS etc.
 

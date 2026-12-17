@@ -1,6 +1,6 @@
 {
   "name": "mediatools-local",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "MediaTools no seu computador, com yt-dlp e FFmpeg",
   "main": "src/main.cjs",
   "author": "Arthurrsm",

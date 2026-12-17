@@ -107,7 +107,12 @@ function checkUrl(raw) {
 // O YouTube às vezes recusa pedidos de um IP com "Sign in to confirm you're not a bot … use --cookies".
 // Não é preciso cookie: tentar com outros clientes do YouTube costuma liberar. Sem login, sem cookies.
 const BOT_CHECK = /not a bot|cookies-from-browser|--cookies|Sign in to confirm|confirme que você não é um robô|login required|requires authentication|rate-limit reached/i;
-const YT_CLIENTS = [null, "tv_simply,web_safari,mweb", "android_vr,tv,web_embedded", "visionos,ios", "cookies"];
+// Os clientes "tv*" dependem do player JS da página; quando o YouTube bloqueia, eles falham com
+// "No player URL available". Por isso ficam por último, e esse erro também leva à próxima tentativa.
+const YT_CLIENTS = [null, "web_safari,mweb", "android_vr,web_embedded", "visionos,ios", "tv_simply,tv", "cookies"];
+const PLAYER_ERR = /No player URL available|Cannot identify player|Failed to extract any player response|Requested format is not available|nsig extraction failed|Signature extraction failed/i;
+/** Erro que vale tentar com outro cliente/cookies (bloqueio, login ou player indisponível). */
+const retryable = (t) => BOT_CHECK.test(t) || PLAYER_ERR.test(t);
 const COOKIES = YT_CLIENTS.indexOf("cookies");
 /** Argumentos de cada tentativa: clientes alternativos do YouTube e, por último, os cookies (se o usuário os adicionou). */
 const clientArgs = (i) => (i === COOKIES ? cookieArgs() : YT_CLIENTS[i] ? ["--extractor-args", `youtube:player_client=${YT_CLIENTS[i]}`] : []);
@@ -126,6 +131,9 @@ const botMessage = () => (hasCookies()
 
 function lastError(text) {
   if (BOT_CHECK.test(text)) return botMessage();
+  if (PLAYER_ERR.test(text)) return hasCookies()
+    ? "O YouTube não liberou o vídeo nem com os cookies adicionados (o player do vídeo não foi entregue). Os cookies podem ter expirado: exporte de novo e substitua abaixo. Também ajuda usar Ajuda → Atualizar o yt-dlp agora (o menu aparece com Alt)."
+    : "O YouTube não liberou o vídeo sem login: nenhum dos modos de acesso recebeu o player do vídeo (geralmente é um bloqueio temporário à sua internet ou uma mudança recente no YouTube). Adicione os cookies do navegador abaixo, ou use Ajuda → Atualizar o yt-dlp agora (o menu aparece com Alt) e tente de novo.";
   if (/CERTIFICATE_VERIFY_FAILED/.test(text)) {
     return "Erro de certificado HTTPS. Geralmente é causado por antivírus com verificação de HTTPS, proxy da rede ou relógio do Windows errado. Veja a seção “Erro de certificado” no README.";
   }
@@ -229,10 +237,10 @@ async function runDownload(job, opts) {
     });
     if (job.status !== "running") return;
     if (code === 0) { if (client === COOKIES) preferCookies = true; else if (order.length > 1 && isYoutube(opts.url)) goodClient = client; break; }
-    if (code === -1 || !BOT_CHECK.test(job.log.slice(from).join("\n"))) break;
+    if (code === -1 || !retryable(job.log.slice(from).join("\n"))) break;
   }
   if (code === -1) return failJob(job, "Não foi possível executar o yt-dlp. Veja o README.");
-  if (code !== 0) { const all = job.log.join("\n"); job.needsCookies = BOT_CHECK.test(all); return failJob(job, lastError(all)); }
+  if (code !== 0) { const all = job.log.join("\n"); job.needsCookies = retryable(all); return failJob(job, lastError(all)); }
   const files = listOutputs(job.dir).sort((a, b) => b.size - a.size).slice(0, 1);
   if (!files.length) return failJob(job, "O download terminou, mas nenhum arquivo foi gerado.");
   finishJob(job, files);
@@ -301,15 +309,16 @@ async function linkInfo(raw) {
 }
 /** Informações pelo yt-dlp, no formato que a ferramenta de link do MediaTools entende (kind "ytdlp"). */
 async function ytdlpInfo(url) {
-  let r;
+  let r, errs = "";
   for (const client of clientOrder(isYoutube(url))) {
     r = await run(YTDLP, ["-J", "--no-playlist", "--no-warnings", ...certArgs, ...jsArgs, ...clientArgs(client), url]);
     if (r.code === 0) { if (client === COOKIES) preferCookies = true; else if (isYoutube(url)) goodClient = client; break; }
-    if (r.code === -1 || !BOT_CHECK.test(r.err)) break;
-    console.log(`[yt-dlp] verificação anti-robô do YouTube; tentando outro cliente (${YT_CLIENTS[client] ?? "padrão"} falhou)`);
+    errs += `\n${r.err}`;
+    if (r.code === -1 || !retryable(r.err)) break;
+    console.log(`[yt-dlp] acesso recusado pelo site; tentando outro modo (${YT_CLIENTS[client] ?? "padrão"} falhou)`);
   }
   if (r.code === -1) return [500, { error: "O yt-dlp não foi encontrado. Rode o instalador de novo." }];
-  if (r.code !== 0) return [422, { error: lastError(r.err), needsCookies: BOT_CHECK.test(r.err) }];
+  if (r.code !== 0) return [422, { error: lastError(errs), needsCookies: retryable(errs) }];
   let j; try { j = JSON.parse(r.out); } catch { return [500, { error: "Resposta inesperada do yt-dlp." }]; }
   const heights = [...new Set((j.formats || []).filter((f) => f.vcodec && f.vcodec !== "none" && f.height).map((f) => f.height))].sort((a, b) => b - a);
   const yt = j.extractor_key === "Youtube";
