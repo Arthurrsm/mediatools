@@ -68,14 +68,14 @@ export default function ImageResize() {
         <div className="space-y-5">
           <Segmented value={mode} onChange={setMode} disabled={job.running} options={[{ value: "px", label: "Pixels" }, { value: "percent", label: "Porcentagem" }]} />
           {mode === "percent" ? (
-            <Field label="Escala" htmlFor="pc"><Range id="pc" value={pct} onChange={setPct} min={1} max={400} format={(v) => `${v}%`} disabled={job.running} /></Field>
+            <Field label="Escala" info={"Porcentagem do tamanho original: 50% = metade, 200% = o dobro."} htmlFor="pc"><Range id="pc" value={pct} onChange={setPct} min={1} max={400} format={(v) => `${v}%`} disabled={job.running} /></Field>
           ) : (
             <div className="grid gap-5 sm:grid-cols-2">
               <Field label="Largura" htmlFor="rw"><NumberInput id="rw" value={w} onChange={changeW} min={1} max={16000} suffix="px" disabled={job.running} /></Field>
               <Field label="Altura" htmlFor="rh"><NumberInput id="rh" value={h} onChange={changeH} min={1} max={16000} suffix="px" disabled={job.running} /></Field>
               <div className="sm:col-span-2"><Checkbox checked={lock} onChange={setLock} label={files.length > 1 ? "Preservar proporção (cada imagem cabe dentro da largura × altura)" : "Preservar proporção"} disabled={job.running} /></div>
               {!lock && (
-                <Field label="Encaixe">
+                <Field label="Encaixe" info={"O que fazer quando a nova proporção é diferente da original: Esticar distorce a imagem; Caber mostra a imagem inteira com fundo nas sobras; Preencher ocupa tudo e corta o que passar."}>
                   <Segmented value={fit} onChange={setFit} disabled={job.running} options={[{ value: "stretch", label: "Esticar" }, { value: "contain", label: "Caber (com fundo)" }, { value: "cover", label: "Preencher (cortar)" }]} />
                 </Field>
               )}

@@ -9,7 +9,8 @@ import { CopyButton, DownloadText, Stat, TextArea, TextInput, fmtBRL, fmtNum, pa
 function Result({ children }: { children: React.ReactNode }) {
   return <div className="mt-4 rounded-lg border border-brand/40 bg-brand/10 p-4 text-lg" data-testid="result">{children}</div>;
 }
-const N = (label: string, v: string, set: (s: string) => void, id: string, ph = "") => <Field label={label} htmlFor={id}><TextInput id={id} value={v} onChange={set} placeholder={ph} inputMode="decimal" /></Field>;
+const N = (label: string, v: string, set: (s: string) => void, id: string, ph = "", o: { info?: React.ReactNode; signed?: boolean } = {}) => <Field label={label} htmlFor={id} info={o.info}><TextInput id={id} value={v} onChange={set} placeholder={ph} filter={o.signed ? "sdec" : "dec"} /></Field>;
+const timeChars = (v: string) => v.replace(/[^\d:]/g, "");
 
 // ───────────── Porcentagem ─────────────
 export function PercentCalculator() {
@@ -19,8 +20,8 @@ export function PercentCalculator() {
   const row = (title: string, a: string, mid: string, b: string, res: number, suffix = "") => (
     <Section title={title}>
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <div className="w-28"><TextInput value={v[a] ?? ""} onChange={s(a)} inputMode="decimal" /></div><span>{mid}</span>
-        <div className="w-28"><TextInput value={v[b] ?? ""} onChange={s(b)} inputMode="decimal" /></div>
+        <div className="w-28"><TextInput value={v[a] ?? ""} onChange={s(a)} filter="sdec" /></div><span>{mid}</span>
+        <div className="w-28"><TextInput value={v[b] ?? ""} onChange={s(b)} filter="sdec" /></div>
         <span>=</span><strong className="text-lg text-brand" data-testid={`pct-${a}`}>{Number.isFinite(res) ? `${fmtNum(res, 4)}${suffix}` : "—"}</strong>
       </div>
     </Section>
@@ -48,8 +49,8 @@ export function RuleOfThree() {
       <Section title="Valores">
         <Segmented value={inv ? "i" : "d"} onChange={(v) => setInv(v === "i")} options={[{ value: "d", label: "Diretamente proporcional" }, { value: "i", label: "Inversamente proporcional" }]} />
         <div className="mt-4 grid max-w-md grid-cols-[1fr_auto_1fr] items-center gap-3 text-center">
-          <TextInput value={a} onChange={setA} placeholder="A" inputMode="decimal" /><span>→</span><TextInput value={b} onChange={setB} placeholder="B" inputMode="decimal" />
-          <TextInput value={c} onChange={setC} placeholder="C" inputMode="decimal" /><span>→</span><div className="field font-bold text-brand" data-testid="result">{Number.isFinite(x) ? fmtNum(x, 6) : "X"}</div>
+          <TextInput value={a} onChange={setA} placeholder="A" filter="sdec" /><span>→</span><TextInput value={b} onChange={setB} placeholder="B" filter="sdec" />
+          <TextInput value={c} onChange={setC} placeholder="C" filter="sdec" /><span>→</span><div className="field font-bold text-brand" data-testid="result">{Number.isFinite(x) ? fmtNum(x, 6) : "X"}</div>
         </div>
         <p className="mt-4 text-sm text-muted">{inv ? "Inversa: quando um aumenta, o outro diminui (ex.: mais trabalhadores, menos dias). X = A × B ÷ C." : "Direta: se A corresponde a B, então C corresponde a X. X = B × C ÷ A."}</p>
       </Section>
@@ -140,9 +141,9 @@ export function DateCalculator() {
           <Field label={mode === "diff" ? "Data inicial" : "Data"} htmlFor="dc-a"><TextInput id="dc-a" type="date" value={a} onChange={setA} /></Field>
           {mode === "diff" ? <Field label="Data final" htmlFor="dc-b"><TextInput id="dc-b" type="date" value={b} onChange={setB} /></Field> : <>
             <Field label="Operação" htmlFor="dc-op"><Select id="dc-op" value={op} onChange={setOp} options={[{ value: "+", label: "Somar" }, { value: "-", label: "Subtrair" }]} /></Field>
-            <Field label="Quantidade" htmlFor="dc-n"><TextInput id="dc-n" value={n} onChange={setN} inputMode="numeric" /></Field>
+            <Field label="Quantidade" htmlFor="dc-n"><TextInput id="dc-n" value={n} onChange={setN} filter="int" maxLength={6} /></Field>
             <Field label="Unidade" htmlFor="dc-u"><Select id="dc-u" value={unit} onChange={setUnit} options={[{ value: "d", label: "Dias" }, { value: "w", label: "Semanas" }, { value: "m", label: "Meses" }, { value: "y", label: "Anos" }]} /></Field>
-            {unit === "d" && <Checkbox checked={business} onChange={setBusiness} label="Contar só dias úteis" />}
+            {unit === "d" && <Checkbox checked={business} onChange={setBusiness} label="Contar só dias úteis" info="Pula sábados e domingos (e os feriados nacionais, se a opção abaixo estiver marcada)." />}
           </>}
           <Checkbox checked={hol} onChange={setHol} label="Considerar feriados nacionais" />
         </div>
@@ -169,7 +170,7 @@ export function HoursCalculator() {
         <ul className="space-y-2">
           {rows.map((r, i) => <li key={i} className="flex items-center gap-2">
             <div className="w-28"><Select value={r.op} onChange={(op) => setRows(rows.map((x, j) => j === i ? { ...x, op } : x))} options={[{ value: "+", label: "Somar" }, { value: "-", label: "Subtrair" }]} /></div>
-            <div className="w-36"><TextInput value={r.v} onChange={(v) => setRows(rows.map((x, j) => j === i ? { ...x, v } : x))} mono placeholder="00:00" /></div>
+            <div className="w-36"><TextInput value={r.v} onChange={(v) => setRows(rows.map((x, j) => j === i ? { ...x, v } : x))} mono placeholder="00:00" filter={timeChars} maxLength={9} /></div>
             {parseHM(r.v) === null && r.v && <span className="text-xs text-danger">inválido</span>}
             <Button variant="ghost" size="sm" onClick={() => setRows(rows.filter((_, j) => j !== i))} disabled={rows.length < 2}>Remover</Button>
           </li>)}
@@ -181,7 +182,7 @@ export function HoursCalculator() {
         <div className="flex flex-wrap gap-4">
           <Field label="Entrada" htmlFor="hc-s"><TextInput id="hc-s" type="time" value={start} onChange={setStart} /></Field>
           <Field label="Saída" htmlFor="hc-e"><TextInput id="hc-e" type="time" value={end} onChange={setEnd} /></Field>
-          <Field label="Intervalo" htmlFor="hc-p"><TextInput id="hc-p" value={pause} onChange={setPause} mono /></Field>
+          <Field label="Intervalo" htmlFor="hc-p" info="Tempo de pausa descontado do total, no formato HH:MM (ex.: 01:00 para uma hora de almoço). Use 00:00 se não houve pausa."><TextInput id="hc-p" value={pause} onChange={setPause} mono filter={timeChars} maxLength={8} /></Field>
         </div>
         {worked !== null && <Result>Trabalhou <strong className="font-mono">{fmtHM(worked, false)}</strong> {worked > 8 * 3600 && <span className="text-sm text-muted">· {fmtHM(worked - 8 * 3600, false)} além de 8 h</span>}</Result>}
       </Section>
@@ -231,10 +232,10 @@ export function InterestCalculator() {
       <Section title="Simulação">
         <Segmented value={kind} onChange={setKind} options={[{ value: "comp", label: "Juros compostos" }, { value: "simp", label: "Juros simples" }]} />
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
-          {N("Valor inicial (R$)", p, setP, "ji-p")}
-          {kind === "comp" && N("Aporte mensal (R$)", m, setM, "ji-m")}
-          <div className="flex items-end gap-2">{N("Taxa de juros (%)", r, setR, "ji-r")}<Select value={rp} onChange={setRp} options={[{ value: "m", label: "ao mês" }, { value: "y", label: "ao ano" }]} /></div>
-          <div className="flex items-end gap-2">{N("Período", t, setT, "ji-t")}<Select value={tp} onChange={setTp} options={[{ value: "m", label: "meses" }, { value: "y", label: "anos" }]} /></div>
+          {N("Valor inicial (R$)", p, setP, "ji-p", "", { info: "Quanto você aplica (ou pega emprestado) no começo." })}
+          {kind === "comp" && N("Aporte mensal (R$)", m, setM, "ji-m", "", { info: "Valor que você acrescenta todo mês, no fim de cada mês. Deixe 0 se não houver." })}
+          <div className="flex items-end gap-2">{N("Taxa de juros (%)", r, setR, "ji-r", "", { info: "Percentual de juros por período (ex.: 1 para 1% ao mês). Escolha ao lado se a taxa é ao mês ou ao ano; a conversão entre as duas é feita sozinha." })}<Select value={rp} onChange={setRp} options={[{ value: "m", label: "ao mês" }, { value: "y", label: "ao ano" }]} /></div>
+          <div className="flex items-end gap-2">{N("Período", t, setT, "ji-t", "", { info: "Por quanto tempo o dinheiro fica aplicado. Escolha ao lado se é em meses ou anos." })}<Select value={tp} onChange={setTp} options={[{ value: "m", label: "meses" }, { value: "y", label: "anos" }]} /></div>
         </div>
         {last && <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3"><Stat label="Valor final" value={fmtBRL(last.total)} /><Stat label="Total investido" value={fmtBRL(last.investido)} /><Stat label="Total em juros" value={fmtBRL(last.total - last.investido)} /></div>}
       </Section>
@@ -275,7 +276,7 @@ export function UnitConverter() {
       <Section title="Converter">
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Grandeza" htmlFor="uc-c"><Select id="uc-c" value={cat} onChange={(c) => { setCat(c); setFrom(Object.keys(UNITS[c].units)[0]); }} options={Object.entries(UNITS).map(([k, u]) => ({ value: k, label: u.label }))} /></Field>
-          {N("Valor", v, setV, "uc-v")}
+          {N("Valor", v, setV, "uc-v", "", { signed: true })}
           <Field label="De" htmlFor="uc-f"><Select id="uc-f" value={from in units ? from : Object.keys(units)[0]} onChange={setFrom} options={Object.entries(units).map(([k, u]) => ({ value: k, label: u[0] }))} /></Field>
         </div>
       </Section>
@@ -316,7 +317,7 @@ export function CepLookup() {
       <Section title="Buscar">
         <Segmented value={mode} onChange={(v) => { setMode(v); setRes(null); setErr(""); }} options={[{ value: "cep", label: "Pelo CEP" }, { value: "addr", label: "Pelo endereço" }]} />
         <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-          {mode === "cep" ? <Field label="CEP" htmlFor="cep-c"><TextInput id="cep-c" value={cep} onChange={setCep} placeholder="01310-100" inputMode="numeric" /></Field> : <>
+          {mode === "cep" ? <Field label="CEP" htmlFor="cep-c"><TextInput id="cep-c" value={cep} onChange={setCep} placeholder="01310-100" inputMode="numeric" filter={(x) => x.replace(/[^\d-]/g, "")} maxLength={9} /></Field> : <>
             <Field label="UF" htmlFor="cep-uf"><Select id="cep-uf" value={uf} onChange={setUf} options={["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"].map((x) => ({ value: x, label: x }))} /></Field>
             <Field label="Cidade" htmlFor="cep-ci"><TextInput id="cep-ci" value={city} onChange={setCity} /></Field>
             <Field label="Rua" htmlFor="cep-r"><TextInput id="cep-r" value={street} onChange={setStreet} /></Field>
@@ -404,7 +405,7 @@ export function StopwatchTimer() {
       <Section>
         <Segmented value={mode} onChange={(v) => { reset(); setMode(v); }} options={[{ value: "sw", label: "Cronômetro" }, { value: "tm", label: "Temporizador" }]} />
         {mode === "tm" && since === null && base === 0 && (
-          <div className="mt-4 flex gap-3">{(["h", "m", "s"] as const).map((k) => <Field key={k} label={{ h: "Horas", m: "Minutos", s: "Segundos" }[k]} htmlFor={`tm-${k}`}><TextInput id={`tm-${k}`} type="number" min={0} max={k === "h" ? 99 : 59} value={dur[k]} onChange={(v) => setDur({ ...dur, [k]: String(Math.max(0, Math.min(k === "h" ? 99 : 59, Number(v) || 0))) })} /></Field>)}</div>
+          <div className="mt-4 flex gap-3">{(["h", "m", "s"] as const).map((k) => <Field key={k} label={{ h: "Horas", m: "Minutos", s: "Segundos" }[k]} htmlFor={`tm-${k}`}><TextInput id={`tm-${k}`} value={dur[k]} onChange={(v) => setDur({ ...dur, [k]: v === "" ? "" : String(Math.min(k === "h" ? 99 : 59, Number(v))) })} filter="int" maxLength={2} /></Field>)}</div>
         )}
         <p className={`my-8 text-center font-mono text-6xl font-bold tabular-nums sm:text-8xl ${done ? "animate-pulse text-danger" : ""}`} data-testid="clock">{fmtClock(mode === "tm" ? left : elapsed, mode === "sw")}</p>
         {done && <p className="mb-4 text-center text-lg font-semibold text-danger">Tempo esgotado!</p>}

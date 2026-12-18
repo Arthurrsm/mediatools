@@ -78,14 +78,14 @@ export default function RemoveSilence() {
           <Field label="Limite de silêncio" htmlFor="th" hint="Sons abaixo deste nível contam como silêncio. Aumente (ex.: -30 dB) se houver ruído de fundo.">
             <Range id="th" value={threshold} onChange={(v) => { setThreshold(v); setFound(null); }} min={-70} max={-15} format={(v) => `${v} dB`} disabled={job.running} />
           </Field>
-          <Field label="Duração mínima do silêncio" htmlFor="md">
+          <Field label="Duração mínima do silêncio" info={"Só trechos silenciosos mais longos que isso são cortados. Valores maiores preservam as pausas naturais da fala."} htmlFor="md">
             <Range id="md" value={minDur} onChange={(v) => { setMinDur(v); setFound(null); }} min={0.1} max={5} step={0.1} format={(v) => `${v.toFixed(1)} s`} disabled={job.running} />
           </Field>
           <Field label="O que fazer">
             <Segmented value={mode} onChange={setMode} disabled={job.running} options={[{ value: "shorten", label: "Reduzir silêncios" }, { value: "remove", label: "Remover totalmente" }]} />
           </Field>
           {mode === "shorten" && (
-            <Field label="Manter de silêncio" htmlFor="kp"><Range id="kp" value={keep} onChange={setKeep} min={0.05} max={2} step={0.05} format={(v) => `${v.toFixed(2)} s`} disabled={job.running} /></Field>
+            <Field label="Manter de silêncio" info={"Quanto de silêncio deixar no lugar de cada trecho cortado, para a fala não ficar emendada."} htmlFor="kp"><Range id="kp" value={keep} onChange={setKeep} min={0.05} max={2} step={0.05} format={(v) => `${v.toFixed(2)} s`} disabled={job.running} /></Field>
           )}
           <AudioOutput format={format} setFormat={setFormat} bitrate={bitrate} setBitrate={setBitrate} disabled={job.running} />
         </div>

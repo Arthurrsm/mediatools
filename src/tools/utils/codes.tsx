@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Square, Upload } from "lucide-react";
 import { Section } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { Checkbox, Field, Segmented, Select } from "@/components/ui/Fields";
+import { Checkbox, Field, NumberInput, Segmented, Select } from "@/components/ui/Fields";
 import { downloadBlob } from "@/lib/files";
 import { CopyButton, InputBox, OutputBox, TextInput } from "./ui";
 
@@ -103,7 +103,7 @@ export function Base64Tool() {
       <Section title="Opções">
         <div className="flex flex-wrap items-center gap-4">
           <Direction value={dir} onChange={setDir} a="Codificar" b="Decodificar" />
-          {dir === "enc" && <Checkbox checked={urlSafe} onChange={setUrlSafe} label="Seguro para URL (base64url)" />}
+          {dir === "enc" && <Checkbox checked={urlSafe} onChange={setUrlSafe} label="Seguro para URL (base64url)" info="Troca + e / por - e _ e tira o = do fim, para o resultado poder ir num link ou nome de arquivo sem quebrar." />}
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm hover:border-brand">
             <Upload size={15} /> Arquivo → Base64
             <input type="file" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 20 * 1024 * 1024) { alert("Arquivo maior que 20 MB."); return; } const data = `data:${f.type || "application/octet-stream"};base64,${b64enc(new Uint8Array(await f.arrayBuffer()))}`; setFileOut({ name: f.name, data }); }} />
@@ -236,8 +236,8 @@ export function Ciphers() {
         <div className="flex flex-wrap items-end gap-4">
           <Segmented value={kind} onChange={setKind} options={[{ value: "caesar", label: "César" }, { value: "rot13", label: "ROT13" }, { value: "atbash", label: "Atbash" }, { value: "vigenere", label: "Vigenère" }]} />
           {(kind === "caesar" || kind === "vigenere") && <Direction value={dir} onChange={setDir} a="Cifrar" b="Decifrar" />}
-          {kind === "caesar" && <Field label="Deslocamento" htmlFor="ci-s"><TextInput id="ci-s" type="number" min={1} max={25} value={shift} onChange={(v) => setShift(Math.max(1, Math.min(25, Number(v) || 1)))} /></Field>}
-          {kind === "vigenere" && <Field label="Palavra-chave" htmlFor="ci-k"><TextInput id="ci-k" value={key} onChange={setKey} /></Field>}
+          {kind === "caesar" && <Field label="Deslocamento" htmlFor="ci-s" info="Quantas posições cada letra anda no alfabeto, de 1 a 25. Com 3, A vira D e B vira E. Para decifrar, use o mesmo número."><NumberInput id="ci-s" min={1} max={25} value={shift} onChange={(v) => Number.isFinite(v) && setShift(Math.min(25, v))} /></Field>}
+          {kind === "vigenere" && <Field label="Palavra-chave" htmlFor="ci-k" info="Palavra que define quanto cada letra é deslocada (A = 0, B = 1…). Só letras contam; números e espaços são ignorados. Quem for decifrar precisa da mesma palavra."><TextInput id="ci-k" value={key} onChange={setKey} filter={(x) => x.normalize("NFD").replace(/[^A-Za-z]/g, "")} /></Field>}
         </div>
       </Section>
       <InputBox value={t} onChange={setT} />
@@ -247,6 +247,7 @@ export function Ciphers() {
 }
 
 // ───────────── Bases numéricas ─────────────
+const baseDigits = (b: string) => "0123456789abcdefghijklmnopqrstuvwxyz".slice(0, Number(b));
 export function NumberBases() {
   const [v, setV] = useState("255");
   const [from, setFrom] = useState("10");
@@ -266,8 +267,8 @@ export function NumberBases() {
     <div className="space-y-5">
       <Section title="Número">
         <div className="grid gap-4 sm:grid-cols-[1fr_14rem]">
-          <Field label="Valor" htmlFor="nb-v"><TextInput id="nb-v" value={v} onChange={setV} mono /></Field>
-          <Field label="Está na base" htmlFor="nb-f"><Select id="nb-f" value={from} onChange={setFrom} options={[{ value: "2", label: "Binária (2)" }, { value: "8", label: "Octal (8)" }, { value: "10", label: "Decimal (10)" }, { value: "16", label: "Hexadecimal (16)" }, { value: "32", label: "Base 32" }, { value: "36", label: "Base 36" }]} /></Field>
+          <Field label="Valor" htmlFor="nb-v" info={`Na base ${from}, use só: ${baseDigits(from).toUpperCase().split("").join(" ")}. Pode começar com - para negativos.`}><TextInput id="nb-v" value={v} onChange={setV} mono filter={(x) => { const ok = baseDigits(from); const neg = x.trimStart().startsWith("-"); return (neg ? "-" : "") + [...x].filter((c) => ok.includes(c.toLowerCase())).join(""); }} /></Field>
+          <Field label="Está na base" htmlFor="nb-f" info="Sistema de numeração do valor que você digitou: binário (só 0 e 1), octal (0 a 7), decimal (o comum, 0 a 9), hexadecimal (0 a 9 e A a F) e bases maiores, que usam mais letras."><Select id="nb-f" value={from} onChange={setFrom} options={[{ value: "2", label: "Binária (2)" }, { value: "8", label: "Octal (8)" }, { value: "10", label: "Decimal (10)" }, { value: "16", label: "Hexadecimal (16)" }, { value: "32", label: "Base 32" }, { value: "36", label: "Base 36" }]} /></Field>
         </div>
         <Err msg={err} />
       </Section>
@@ -296,7 +297,7 @@ export function RomanNumerals() {
   return (
     <div className="space-y-5">
       <Section title="Digite um número (1–3999) ou um número romano">
-        <TextInput value={v} onChange={setV} placeholder="ex.: 1987 ou MCMLXXXVII" />
+        <TextInput value={v} onChange={setV} placeholder="ex.: 1987 ou MCMLXXXVII" maxLength={16} filter={(x) => /^\s*\d/.test(x) ? x.replace(/\D/g, "").slice(0, 4) : x.toUpperCase().replace(/[^IVXLCDM]/g, "")} />
         <Err msg={out.err} />
       </Section>
       {out.res && <Section title="Resultado" actions={<CopyButton text={out.res} />}><p className="text-3xl font-bold tracking-wide" data-testid="output-value">{out.res}</p></Section>}
@@ -365,7 +366,7 @@ export function NumberToWords() {
     <div className="space-y-5">
       <Section title="Número">
         <div className="flex flex-wrap items-end gap-4">
-          <TextInput value={v} onChange={setV} placeholder="ex.: 1.500,75" inputMode="decimal" />
+          <TextInput value={v} onChange={setV} placeholder="ex.: 1.500,75" filter="sdec" />
           <Segmented value={mode} onChange={setMode} options={[{ value: "brl", label: "Em reais (R$)" }, { value: "num", label: "Número" }, { value: "fem", label: "Feminino (ex.: duas)" }]} />
         </div>
       </Section>
@@ -416,7 +417,7 @@ export function JsonFormatter() {
       <Section title="Formato">
         <div className="flex flex-wrap items-center gap-4">
           <Segmented value={indent} onChange={setIndent} options={[{ value: "2", label: "2 espaços" }, { value: "4", label: "4 espaços" }, { value: "tab", label: "Tabulação" }, { value: "min", label: "Minificar" }]} />
-          <Checkbox checked={sort} onChange={setSort} label="Ordenar chaves" />
+          <Checkbox checked={sort} onChange={setSort} label="Ordenar chaves" info="Coloca os campos de cada objeto em ordem alfabética. Ajuda a comparar dois JSONs." />
         </div>
         {t.trim() && <p className={`mt-3 text-sm ${err ? "text-danger" : "text-brand"}`} role={err ? "alert" : undefined}>{err || "JSON válido ✓"}</p>}
       </Section>

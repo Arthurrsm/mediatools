@@ -82,12 +82,12 @@ export default function AudioNormalize() {
           </p>
           <div className="grid gap-5 sm:grid-cols-2">
             {mode === "loudness" && (
-              <Field label="Alvo de loudness" htmlFor="lt">
+              <Field label="Alvo de loudness" info={"Volume médio percebido, em LUFS. Quanto mais perto de zero, mais alto. Referências: -14 LUFS para Spotify e YouTube, -16 para podcasts, -23 para TV."} htmlFor="lt">
                 <Select id="lt" value={target} onChange={setTarget} disabled={job.running}
                   options={[{ value: -9, label: "-9 LUFS (muito alto)" }, { value: -14, label: "-14 LUFS (Spotify/YouTube)" }, { value: -16, label: "-16 LUFS (podcasts/Apple)" }, { value: -19, label: "-19 LUFS (podcast mono)" }, { value: -23, label: "-23 LUFS (TV, EBU R128)" }]} />
               </Field>
             )}
-            <Field label="Pico máximo" htmlFor="pk">
+            <Field label="Pico máximo" info={"Limite do ponto mais alto do som, em dBTP. -1 dBTP evita distorção ao converter para MP3/AAC; use -2 se o áudio for comprimido de novo depois."} htmlFor="pk">
               <Select id="pk" value={peak} onChange={setPeak} disabled={job.running}
                 options={[{ value: -0.1, label: "-0,1 dB" }, { value: -1, label: "-1 dB (recomendado)" }, { value: -2, label: "-2 dB" }, { value: -3, label: "-3 dB" }]} />
             </Field>

@@ -116,14 +116,14 @@ export function Props({ l, patch, textRef, canClip, act }: {
         )}
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="X" htmlFor="pp-x"><NumberInput id="pp-x" value={num(l.x)} onChange={(x) => patch({ x }, "x")} /></Field>
-          <Field label="Y" htmlFor="pp-y"><NumberInput id="pp-y" value={num(l.y)} onChange={(y) => patch({ y }, "y")} /></Field>
+          <Field label="X" info={"Posição horizontal da camada, em pixels, a partir da borda esquerda da imagem."} htmlFor="pp-x"><NumberInput id="pp-x" value={num(l.x)} onChange={(x) => patch({ x }, "x")} /></Field>
+          <Field label="Y" info={"Posição vertical da camada, em pixels, a partir do topo da imagem."} htmlFor="pp-y"><NumberInput id="pp-y" value={num(l.y)} onChange={(y) => patch({ y }, "y")} /></Field>
           {l.kind !== "text" && <Field label="Largura" htmlFor="pp-w"><NumberInput id="pp-w" value={num(l.w)} min={1} onChange={(w) => w >= 1 && patch({ w }, "w")} /></Field>}
           {l.kind !== "text" && <Field label="Altura" htmlFor="pp-h"><NumberInput id="pp-h" value={num(l.h)} min={isLine ? 0 : 1} onChange={(h) => h >= (isLine ? 0 : 1) && patch({ h }, "h")} /></Field>}
           {!group && <Field label="Rotação (°)" htmlFor="pp-r"><NumberInput id="pp-r" value={l.rotation} min={-180} max={180} onChange={(rotation) => patch({ rotation: norm(rotation) }, "rot")} /></Field>}
           <Field label="Opacidade" htmlFor="pp-o"><Range id="pp-o" value={l.opacity} min={0} max={100} format={(v) => `${v}%`} onChange={(opacity) => patch({ opacity }, "op")} /></Field>
         </div>
-        <Field label="Modo de mesclagem" htmlFor="pp-blend">
+        <Field label="Modo de mesclagem" info={"Como a camada se combina com as de baixo. Multiplicação escurece, Tela clareia, Sobrepor aumenta o contraste; Normal só cobre."} htmlFor="pp-blend">
           <Select<Blend> id="pp-blend" value={l.blend ?? "source-over"} onChange={(blend) => patch({ blend })} options={BLENDS} />
         </Field>
 

@@ -135,7 +135,7 @@ export function CueEditor({ cues, onChange, mediaUrl, mediaKind = "video", durat
 
       <Section title="Ajustes e exportação">
         <div className="grid gap-5 sm:grid-cols-3 sm:items-end">
-          <Field label="Deslocar todos os tempos" htmlFor="sh"><NumberInput id="sh" value={shift} onChange={(v) => setShift(Number.isFinite(v) ? v : 0)} step={0.1} suffix="s" /></Field>
+          <Field label="Deslocar todos os tempos" info={"Adianta ou atrasa todas as legendas de uma vez, em segundos. Positivo atrasa (a legenda aparece depois); negativo adianta. Ex.: 1,5 ou -0,8."} htmlFor="sh"><NumberInput id="sh" value={shift} onChange={(v) => setShift(Number.isFinite(v) ? v : 0)} step={0.1} suffix="s" /></Field>
           <Button variant="secondary" onClick={() => { onChange(shiftCues(cues, shift)); setShift(0); }} disabled={!shift}>Aplicar deslocamento</Button>
           <div />
           <Field label="Formato" htmlFor="ef"><Select id="ef" value={fmt} onChange={setFmt} options={subFormats} /></Field>

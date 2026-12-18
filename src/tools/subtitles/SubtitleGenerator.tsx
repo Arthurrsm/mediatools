@@ -69,9 +69,9 @@ export default function SubtitleGenerator() {
       {tooLong && <p className="text-sm text-danger">Arquivo com {formatDuration(info!.duration)}: o limite é {limits.maxTranscribeMinutes} minutos.</p>}
       <Section title="2. Transcrição">
         <div className="grid gap-5 sm:grid-cols-3">
-          <Field label="Modelo" htmlFor="wm"><Select id="wm" value={model} onChange={setModel} options={models} disabled={job.running} /></Field>
+          <Field label="Modelo" info={"Modelo de reconhecimento de fala (Whisper). Os maiores acertam mais palavras, mas baixam mais dados na primeira vez e demoram mais para processar."} htmlFor="wm"><Select id="wm" value={model} onChange={setModel} options={models} disabled={job.running} /></Field>
           <Field label="Idioma falado" htmlFor="wl"><Select id="wl" value={lang} onChange={setLang} options={languages} disabled={job.running} /></Field>
-          <Field label="Tamanho dos blocos" htmlFor="wc"><Select id="wc" value={maxChars} onChange={setMaxChars} disabled={job.running}
+          <Field label="Tamanho dos blocos" info={"Máximo de caracteres por legenda na tela. Blocos curtos são mais fáceis de ler (bons para vídeos verticais); longos mostram mais texto de uma vez."} htmlFor="wc"><Select id="wc" value={maxChars} onChange={setMaxChars} disabled={job.running}
             options={[{ value: 42, label: "Curto (1 linha)" }, { value: 84, label: "Padrão (até 2 linhas)" }, { value: 120, label: "Longo" }]} /></Field>
         </div>
         <p className="mt-4 text-xs text-muted">Tudo roda no seu navegador: o áudio não é enviado a nenhum servidor. Com WebGPU (Chrome/Edge recentes) a transcrição é várias vezes mais rápida.{device && ` Usando: ${device === "webgpu" ? "WebGPU" : "WASM (CPU)"}.`}</p>

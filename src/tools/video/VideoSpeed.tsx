@@ -59,7 +59,7 @@ export default function VideoSpeed() {
         <div className="space-y-5">
           <Segmented value={String(factor)} onChange={(v) => setFactor(Number(v))} disabled={job.running} ariaLabel="Presets"
             options={["0.25", "0.5", "0.75", "1.25", "1.5", "2", "3", "4"].map((v) => ({ value: v, label: `${v.replace(".", ",")}x` }))} />
-          <Field label="Fator personalizado" htmlFor="fac"><Range id="fac" value={factor} onChange={setFactor} min={0.25} max={4} step={0.05} disabled={job.running} format={(v) => `${v.toFixed(2).replace(".", ",")}x`} /></Field>
+          <Field label="Fator personalizado" info={"Multiplicador da velocidade: 2 = duas vezes mais rápido (metade da duração), 0,5 = câmera lenta (o dobro da duração)."} htmlFor="fac"><Range id="fac" value={factor} onChange={setFactor} min={0.25} max={4} step={0.05} disabled={job.running} format={(v) => `${v.toFixed(2).replace(".", ",")}x`} /></Field>
           <Field label="Áudio" hint={audio === "pitch" ? "Ajusta o ritmo do áudio sem mudar o tom da voz." : audio === "chipmunk" ? "O tom acompanha a velocidade (mais agudo ao acelerar, mais grave ao desacelerar)." : "O vídeo final ficará sem som."}>
             <Segmented value={audio} onChange={setAudio} disabled={job.running || !info?.hasAudio}
               options={[{ value: "pitch", label: "Ajustar mantendo o tom" }, { value: "chipmunk", label: "Alterar o tom junto" }, { value: "remove", label: "Remover áudio" }]} />

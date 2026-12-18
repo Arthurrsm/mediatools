@@ -171,7 +171,7 @@ export default function FileConverter() {
               <Field label="Qualidade" htmlFor="cv-q"><Range id="cv-q" value={opts.quality} onChange={(v) => set("quality", v)} min={30} max={100} format={(v) => `${v}%`} /></Field>
             )}
             {fromPdf && toImg && (
-              <Field label="Resolução das páginas" htmlFor="cv-dpi">
+              <Field label="Resolução das páginas" info={"Nitidez das imagens geradas de cada página, em DPI (pontos por polegada). 150 é bom para tela; 300 para impressão (arquivos maiores)."} htmlFor="cv-dpi">
                 <Select id="cv-dpi" value={opts.dpi} onChange={(v) => set("dpi", v)} options={[{ value: 72, label: "72 dpi (tela, leve)" }, { value: 150, label: "150 dpi (recomendado)" }, { value: 200, label: "200 dpi" }, { value: 300, label: "300 dpi (impressão)" }]} />
               </Field>
             )}
@@ -185,7 +185,7 @@ export default function FileConverter() {
                 <Field label="Tamanho da página" htmlFor="cv-ps">
                   <Select id="cv-ps" value={opts.pageSize} onChange={(v) => set("pageSize", v)} options={[{ value: "a4", label: "A4" }, { value: "letter", label: "Carta" }, { value: "fit", label: "Mesmo tamanho da imagem" }]} />
                 </Field>
-                <Field label="Margem" htmlFor="cv-mg">
+                <Field label="Margem" info={"Espaço em branco entre o conteúdo e a borda da página do PDF."} htmlFor="cv-mg">
                   <Select id="cv-mg" value={opts.margin} onChange={(v) => set("margin", v)} options={[{ value: 0, label: "Sem margem" }, { value: 20, label: "Pequena" }, { value: 50, label: "Grande" }]} />
                 </Field>
               </div>
@@ -201,7 +201,7 @@ export default function FileConverter() {
               </div>
             )}
             {to === "csv" && (
-              <Field label="Separador" htmlFor="cv-sep">
+              <Field label="Separador" info={"Caractere que separa as colunas no CSV. O Excel em português abre melhor com ponto e vírgula; sistemas em inglês costumam usar vírgula."} htmlFor="cv-sep">
                 <Select id="cv-sep" value={opts.csvDelim} onChange={(v) => set("csvDelim", v)} options={[{ value: ";", label: "Ponto e vírgula ( ; ) — Excel em português" }, { value: ",", label: "Vírgula ( , ) — padrão internacional" }]} />
               </Field>
             )}

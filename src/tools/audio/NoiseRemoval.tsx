@@ -63,7 +63,7 @@ export default function NoiseRemoval() {
           <Field label="Algoritmo" hint={algo === "fft" ? "FFT adaptativo (afftdn): rápido, ideal para chiado e ruído constante." : "Non-local means (anlmdn): preserva melhor a voz, porém bem mais lento."}>
             <Segmented value={algo} onChange={setAlgo} disabled={job.running} options={[{ value: "fft", label: "Espectral (FFT)" }, { value: "nlm", label: "NLM" }]} />
           </Field>
-          <Field label="Zumbido da rede elétrica" htmlFor="hum">
+          <Field label="Zumbido da rede elétrica" info={"Remove o ruído grave e constante (“hum”) que vem da tomada. No Brasil a rede é de 60 Hz; 50 Hz é usado na Europa e em boa parte do mundo."} htmlFor="hum">
             <Select id="hum" value={hum} onChange={setHum} disabled={job.running} options={[{ value: 0, label: "Não remover" }, { value: 60, label: "60 Hz (Brasil, EUA)" }, { value: 50, label: "50 Hz (Europa, maior parte do mundo)" }]} />
           </Field>
           <div className="flex flex-col justify-end gap-2">

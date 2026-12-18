@@ -1,6 +1,6 @@
-## MediaTools para Windows 1.1.0
+## MediaTools para Windows 1.1.1
 
-Baixe o **MediaTools-Setup-1.1.0.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
+Baixe o **MediaTools-Setup-1.1.1.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
 
 **Diferença para a versão online** (<https://mediatools-one.vercel.app>): no app, "Vídeo por link" e "Recortar por link" aceitam páginas do YouTube, Vimeo, TikTok, Instagram e outros sites, sem limite de tamanho, porque usam o yt-dlp e o FFmpeg do seu computador. As demais ferramentas são as mesmas do site. A comparação completa está no [README](https://github.com/Arthurrsm/mediatools#duas-versões-online-e-app-para-windows).
 
@@ -9,13 +9,18 @@ Baixe o **MediaTools-Setup-1.1.0.exe** abaixo, em "Assets", e execute. O assiste
 - O yt-dlp se atualiza sozinho toda vez que o aplicativo abre.
 - O MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar a qualquer momento pelo botão de versão no topo do aplicativo, pela tecla F7 ou em Ajuda → Procurar atualizações (o menu aparece ao apertar Alt).
 
-**Novidades da 1.1.0:**
+**Novidades da 1.1.1** (correções e ajustes):
+- **Ícone ⓘ de ajuda** nos campos que não são óbvios: passe o mouse ou toque para ver para que o campo serve. Por exemplo: o Identificador do Pix (só letras e números, sem espaços), correção de erros do QR Code, loudness, bitrate, taxa de amostragem, FPS, modelo das legendas automáticas, modo de mesclagem, juros e outros.
+- **Campos numéricos só aceitam números:** campos de números inteiros (largura, altura, quantidades) não aceitam letras, vírgula ou ponto; campos decimais (valores, porcentagens, durações) aceitam uma vírgula ou um ponto. O Identificador do Pix remove espaços e acentos enquanto você digita, o que fazia o texto aparecer emendado no app do banco. O conversor de bases só aceita os dígitos da base escolhida, e o código de barras só os caracteres do tipo escolhido.
+- **Editor de vídeo:** corrigido um erro interno ao abrir a página.
+
+**1.1.0:**
 - **Conversor de arquivos**, no estilo do iLovePDF: envie o arquivo, escolha o formato e converta. PDF ↔ Word, Word/Excel/PowerPoint/ODT/RTF/TXT/Markdown → PDF, Excel ↔ CSV/JSON, JPG/PNG/WebP/HEIC/PSD ↔ PNG/JPG/WebP/SVG/PDF, PDF → imagens, MP4 → MP3, vídeo → GIF, legendas e mais. Se a conversão não for possível (por exemplo, áudio → vídeo), o conversor explica o motivo.
 - **Ferramentas de PDF:** juntar, dividir e organizar páginas (arrastar, girar e excluir).
 - **50 utilitários** no menu "Utilitários": contador de caracteres, localizar e substituir, maiúsculas/minúsculas, letras diferentes, comparar textos, código binário, Morse, Base64, hash, cifras, número por extenso, gerador e leitor de QR Code (com Pix e Wi-Fi), código de barras, senhas, CPF/CNPJ, sorteador, calculadoras (porcentagem, regra de três, idade, datas, horas, IMC, juros), conversor de unidades, CEP, moedas, cronômetro e bloco de notas.
 - **Correção:** no Gerador de QR Code, a prévia agora fica sempre do mesmo tamanho na tela. O controle "Tamanho" muda só o arquivo baixado (PNG e também SVG, que antes ignorava esse valor). A prévia do Gerador de código de barras também passou a caber na caixa, sem rolar para o lado.
 
-A partir desta versão, a numeração segue o padrão *maior.menor.correção*: o último número muda em correções, o do meio em novidades (como esta) e o primeiro em mudanças completas do aplicativo. A 1.0.16 foi uma prévia desta versão.
+Desde a 1.1.0, a numeração segue o padrão *maior.menor.correção*: o último número muda em correções, o do meio em novidades e o primeiro em mudanças completas do aplicativo. A 1.0.16 foi uma prévia desta versão.
 
 **1.0.15:** atualizações no modelo do Chrome, do Firefox e do VS Code:
 - **Em segundo plano:** quando sai uma versão nova, o MediaTools baixa sozinho, sem interromper o que você está fazendo. O botão do topo mostra "Baixando… %".

@@ -1,6 +1,6 @@
 import { ToolPage } from "@/components/tool/ToolPage";
 import { toolMetadata } from "@/lib/tools/metadata";
-import Tool from "@/tools/video/VideoEditor";
+import Tool from "@/tools/video/VideoEditorClient";
 
 export const metadata = toolMetadata("video-editor");
 

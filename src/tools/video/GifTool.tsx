@@ -82,7 +82,7 @@ export default function GifTool({ variant }: { variant: "convert" | "segment" })
       )}
       <Section title={info ? "3. Configurações do GIF" : "2. Configurações do GIF"}>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Quadros por segundo (FPS)" htmlFor="fps"><Range id="fps" value={fps} onChange={setFps} min={5} max={30} disabled={job.running} format={(v) => `${v} fps`} /></Field>
+          <Field label="Quadros por segundo (FPS)" info={"Quantas imagens por segundo o GIF mostra. 10–15 já fica fluido e mantém o arquivo leve; 24–30 é mais suave, mas bem mais pesado."} htmlFor="fps"><Range id="fps" value={fps} onChange={setFps} min={5} max={30} disabled={job.running} format={(v) => `${v} fps`} /></Field>
           <Field label="Largura" htmlFor="gw">
             <Select id="gw" value={width} onChange={setWidth} disabled={job.running}
               options={[240, 320, 400, 480, 600, 720, 800, 1080].map((v) => ({ value: v, label: `${v}px${info?.width === v ? " (original)" : ""}` }))} />

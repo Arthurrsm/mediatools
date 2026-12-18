@@ -70,8 +70,8 @@ export default function AudioTrimTool({ variant }: { variant: "cutter" | "ringto
       )}
       <Section title="3. Acabamento e formato">
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Fade in" htmlFor="fi"><Range id="fi" value={fadeIn} onChange={setFadeIn} min={0} max={5} step={0.5} format={(v) => `${v} s`} disabled={job.running} /></Field>
-          <Field label="Fade out" htmlFor="fo"><Range id="fo" value={fadeOut} onChange={setFadeOut} min={0} max={5} step={0.5} format={(v) => `${v} s`} disabled={job.running} /></Field>
+          <Field label="Fade in" info={"Tempo para o som crescer do silêncio até o volume normal no começo do trecho. 0 = começa direto."} htmlFor="fi"><Range id="fi" value={fadeIn} onChange={setFadeIn} min={0} max={5} step={0.5} format={(v) => `${v} s`} disabled={job.running} /></Field>
+          <Field label="Fade out" info={"Tempo para o som ir sumindo até o silêncio no fim do trecho. 0 = termina direto."} htmlFor="fo"><Range id="fo" value={fadeOut} onChange={setFadeOut} min={0} max={5} step={0.5} format={(v) => `${v} s`} disabled={job.running} /></Field>
           <AudioOutput format={format} setFormat={setFormat} bitrate={bitrate} setBitrate={setBitrate} disabled={job.running} formats={ring ? ringtoneFormats : undefined} />
           <Checkbox checked={normalize} onChange={setNormalize} label="Normalizar volume (som mais alto e uniforme)" disabled={job.running} />
         </div>

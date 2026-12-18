@@ -94,8 +94,8 @@ export default function VideoResize() {
       <MediaInput m={m} kind="video" disabled={job.running} onChange={job.reset} requireVideo />
       <Section title="2. Nova resolução">
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Preset" htmlFor="preset"><Select id="preset" value={preset} onChange={setPreset} options={presets} disabled={job.running} /></Field>
-          <Field label="Proporção" htmlFor="aspect"><Select id="aspect" value="" onChange={applyAspect} options={aspects} disabled={job.running} /></Field>
+          <Field label="Preset" info={"Tamanhos prontos e comuns (1080p, 720p, Stories, quadrado…). Escolher um preenche largura e altura."} htmlFor="preset"><Select id="preset" value={preset} onChange={setPreset} options={presets} disabled={job.running} /></Field>
+          <Field label="Proporção" info={"Ajusta largura e altura para a proporção escolhida, mantendo o lado maior: 16:9 (YouTube, TV), 9:16 (Stories, Reels, TikTok), 1:1 (feed quadrado), 4:5 (feed vertical)."} htmlFor="aspect"><Select id="aspect" value="" onChange={applyAspect} options={aspects} disabled={job.running} /></Field>
           <Field label="Largura" htmlFor="w"><NumberInput id="w" value={w} onChange={changeW} min={16} max={7680} step={2} suffix="px" disabled={job.running} /></Field>
           <Field label="Altura" htmlFor="h"><NumberInput id="h" value={h} onChange={changeH} min={16} max={7680} step={2} suffix="px" disabled={job.running} /></Field>
           <div className="sm:col-span-2"><Checkbox checked={lock} onChange={setLock} label="Manter proporção do original ao editar medidas" disabled={job.running} /></div>

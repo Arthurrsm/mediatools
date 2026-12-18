@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { Section } from "@/components/ui/Card";
-import { Checkbox, Field, Segmented, Select } from "@/components/ui/Fields";
+import { Checkbox, Field, NumberInput, Segmented, Select } from "@/components/ui/Fields";
 import { Button } from "@/components/ui/Button";
 import { CopyButton, InputBox, OutputBox, Stat, TextInput, pick, randInt, shuffle } from "./ui";
 
@@ -72,8 +72,8 @@ export function FindReplace() {
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
           <Checkbox checked={cs} onChange={setCs} label="Diferenciar maiúsculas" />
-          <Checkbox checked={whole} onChange={setWhole} label="Palavra inteira" />
-          <Checkbox checked={regex} onChange={setRegex} label="Expressão regular" />
+          <Checkbox checked={whole} onChange={setWhole} label="Palavra inteira" info="Só encontra a palavra sozinha, não dentro de outras. Com esta opção, “mar” não encontra “marca” nem “amar”." />
+          <Checkbox checked={regex} onChange={setRegex} label="Expressão regular" info="Modo avançado: o campo Localizar vira um padrão (regex). Ex.: \d+ encontra qualquer número, ^ marca o início da linha e $ o fim. Em Substituir, $1 repete o primeiro grupo entre parênteses, \n insere uma quebra de linha e \t uma tabulação." />
         </div>
         <p className="mt-3 text-sm" data-testid="count">{error ? <span className="text-danger">{error}</span> : find ? `${count} ocorrência${count === 1 ? "" : "s"} encontrada${count === 1 ? "" : "s"}.` : "Digite o que procurar."}</p>
       </Section>
@@ -308,7 +308,7 @@ export function CleanText() {
           <Checkbox checked={o.empty} onChange={tog("empty")} label="Linhas em branco" />
           <Checkbox checked={o.tabs} onChange={tog("tabs")} label="Tabulações" />
           <Checkbox checked={o.join} onChange={tog("join")} label="Quebras de linha (juntar tudo em uma linha)" />
-          <Checkbox checked={o.quotes} onChange={tog("quotes")} label="Aspas curvas, travessões e reticências" />
+          <Checkbox checked={o.quotes} onChange={tog("quotes")} label="Aspas curvas, travessões e reticências" info={'Troca “ ” por " ", — e – por - e … por ... Útil ao colar texto do Word em sistemas que não aceitam esses símbolos.'} />
           <Checkbox checked={o.html} onChange={tog("html")} label="Tags HTML" />
         </div>
       </Section>
@@ -407,7 +407,7 @@ export function LoremIpsum() {
     <div className="space-y-5">
       <Section title="Gerar">
         <div className="flex flex-wrap items-end gap-4">
-          <Field label="Quantidade" htmlFor="li-n"><TextInput id="li-n" type="number" min={1} max={200} value={n} onChange={(v) => setN(Math.max(1, Math.min(200, Number(v) || 1)))} /></Field>
+          <Field label="Quantidade" htmlFor="li-n"><NumberInput id="li-n" min={1} max={200} value={n} onChange={(v) => Number.isFinite(v) && setN(Math.min(200, v))} /></Field>
           <Segmented value={unit} onChange={setUnit} options={[{ value: "p", label: "Parágrafos" }, { value: "s", label: "Frases" }, { value: "w", label: "Palavras" }]} />
           <Button variant="secondary" onClick={() => setSeed(seed + 1)}>Gerar outro</Button>
         </div>

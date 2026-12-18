@@ -50,11 +50,11 @@ export default function AudioConverter() {
       <Section title="2. Saída">
         <div className="grid gap-5 sm:grid-cols-2">
           <AudioOutput format={format} setFormat={setFormat} bitrate={bitrate} setBitrate={setBitrate} disabled={job.running} />
-          <Field label="Taxa de amostragem" htmlFor="sr">
+          <Field label="Taxa de amostragem" info={"Quantas vezes por segundo o som é medido. 44,1 kHz é o padrão de música (CD) e 48 kHz o de vídeo. “Manter original” não muda; valores menores (22/16 kHz) reduzem o tamanho, mas tiram os agudos."} htmlFor="sr">
             <Select id="sr" value={sr} onChange={setSr} disabled={job.running}
               options={[{ value: 0, label: "Manter original" }, ...[8000, 16000, 22050, 32000, 44100, 48000, 96000].map((v) => ({ value: v, label: `${v / 1000} kHz` }))]} />
           </Field>
-          <Field label="Canais" htmlFor="ch">
+          <Field label="Canais" info={"Estéreo tem lado esquerdo e direito; mono junta tudo num canal só (metade do tamanho, bom para voz). “Manter original” não muda."} htmlFor="ch">
             <Select id="ch" value={ch} onChange={setCh} disabled={job.running} options={[{ value: 0, label: "Manter original" }, { value: 1, label: "Mono" }, { value: 2, label: "Estéreo" }]} />
           </Field>
         </div>

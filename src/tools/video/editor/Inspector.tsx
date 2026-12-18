@@ -11,6 +11,9 @@ import {
 import { ANIM_IN, ANIM_LOOP, FX, FX_BY_TYPE, FX_CATS, LOOKS, TRANSITIONS } from "@/lib/video/editor/effects";
 import { AFX, VOICE_PRESETS } from "@/lib/video/editor/audio";
 
+/** Impede letras e sinais que o campo numérico do navegador aceitaria (ex.: "e" de notação científica). */
+const blockKeys = (chars: string) => (e: React.KeyboardEvent<HTMLInputElement>) => { if (chars.includes(e.key)) e.preventDefault(); };
+
 type Upd = (fn: (c: Clip) => Clip, key?: string) => void;
 const EASES: { value: Ease; label: string }[] = [
   { value: "linear", label: "Linear" }, { value: "inout", label: "Suave (entrada e saída)" }, { value: "in", label: "Acelerando" }, { value: "out", label: "Desacelerando" },
@@ -24,7 +27,7 @@ export function Slider({ value, min, max, step = 1, onChange, fmt, id }: { value
   return (
     <div className="flex items-center gap-2">
       <input id={id} type="range" className="min-w-0 flex-1" value={value} min={min} max={max} step={step} onChange={(e) => onChange(Number(e.target.value))} />
-      <input type="number" className="w-16 rounded border border-border bg-surface-2 px-1 py-0.5 text-right text-xs tabular-nums" value={Number(value.toFixed(3))} step={step}
+      <input type="number" className="w-16 rounded border border-border bg-surface-2 px-1 py-0.5 text-right text-xs tabular-nums" value={Number(value.toFixed(3))} step={step} onKeyDown={blockKeys("eE+")}
         onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) onChange(v); }} aria-label="Valor" />
       {fmt && <span className="w-6 text-[10px] text-muted">{fmt(value)}</span>}
     </div>
@@ -414,7 +417,7 @@ export function SequenceInspector({ seq, update }: { seq: Sequence; update: (pat
       <p className="text-sm font-semibold">Linha do tempo</p>
       <Row label="Nome"><input className="field !py-1 text-sm" value={seq.name} onChange={(e) => update({ name: e.target.value }, "seqname")} /></Row>
       <Row label="Formato"><Select value={asp} onChange={(v) => { const a = ASPECTS.find((x) => x.id === v); if (a) update({ w: a.w, h: a.h }); }} options={[...ASPECTS.map((a) => ({ value: a.id as string, label: a.label })), ...(asp === "custom" ? [{ value: "custom", label: `Personalizado ${seq.w}×${seq.h}` }] : [])]} /></Row>
-      <Row label="Tamanho"><div className="flex items-center gap-1"><input type="number" className="field !py-1 w-20 text-xs" value={seq.w} onChange={(e) => update({ w: Math.max(16, Math.min(7680, Number(e.target.value) || 16)) }, "seqw")} aria-label="Largura" /> × <input type="number" className="field !py-1 w-20 text-xs" value={seq.h} onChange={(e) => update({ h: Math.max(16, Math.min(4320, Number(e.target.value) || 16)) }, "seqh")} aria-label="Altura" /></div></Row>
+      <Row label="Tamanho"><div className="flex items-center gap-1"><input type="number" className="field !py-1 w-20 text-xs" onKeyDown={blockKeys("eE+-.,")} value={seq.w} onChange={(e) => update({ w: Math.max(16, Math.min(7680, Number(e.target.value) || 16)) }, "seqw")} aria-label="Largura" /> × <input type="number" className="field !py-1 w-20 text-xs" onKeyDown={blockKeys("eE+-.,")} value={seq.h} onChange={(e) => update({ h: Math.max(16, Math.min(4320, Number(e.target.value) || 16)) }, "seqh")} aria-label="Altura" /></div></Row>
       <Row label="Quadros/s"><Select value={seq.fps} onChange={(v) => update({ fps: v })} options={[24, 25, 30, 50, 60].map((f) => ({ value: f, label: `${f} fps` }))} /></Row>
       <Row label="Fundo"><div className="flex flex-wrap items-center gap-3">{!seq.transparent && <Color label="Cor de fundo" value={seq.bg} onChange={(v) => update({ bg: v }, "seqbg")} />}
         <Checkbox checked={!!seq.transparent} onChange={(v) => update({ transparent: v })} label={<span data-testid="ve-transparent">Transparente</span>} /></div></Row>

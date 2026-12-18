@@ -1,4 +1,5 @@
 "use client";
+import { cleanNumber } from "@/components/ui/Fields";
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Copy, Download, Eraser } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -65,10 +66,32 @@ export function Stat({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-export function TextInput({ value, onChange, placeholder, id, type = "text", mono, ...rest }: {
+export type InputFilter = "int" | "sint" | "dec" | "sdec" | ((v: string) => string);
+/** Aplica o filtro do campo: "int" inteiros positivos, "sint" inteiros com sinal, "dec"/"sdec" decimais (vírgula ou ponto). */
+export function applyFilter(v: string, f?: InputFilter): string {
+  if (!f) return v;
+  if (typeof f === "function") return f(v);
+  if (f === "dec" || f === "sdec") return brNumber(v, f === "sdec");
+  return cleanNumber(v, { integer: true, negative: f === "sint" });
+}
+/** Número no formato brasileiro: dígitos, ponto de milhar, uma vírgula decimal (ou um ponto decimal) e o sinal de menos no início. */
+export function brNumber(v: string, negative = true): string {
+  let s = v.replace(/[^\d.,-]/g, "");
+  const neg = negative && s.trimStart().startsWith("-");
+  s = s.replace(/-/g, "");
+  const c = s.indexOf(",");
+  if (c >= 0) s = s.slice(0, c + 1) + s.slice(c + 1).replace(/[.,]/g, "");
+  return (neg ? "-" : "") + s;
+}
+
+export function TextInput({ value, onChange, placeholder, id, type = "text", mono, filter, inputMode, maxLength, ...rest }: {
   value: string | number; onChange: (v: string) => void; placeholder?: string; id?: string; type?: string; mono?: boolean; min?: number; max?: number; step?: number | string; inputMode?: "numeric" | "decimal" | "text" | "tel";
+  /** Restringe o que pode ser digitado (veja InputFilter). */
+  filter?: InputFilter; maxLength?: number;
 }) {
-  return <input id={id} type={type} className={`field ${mono ? "font-mono" : ""}`} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} {...rest} />;
+  const im = inputMode ?? (filter === "int" || filter === "sint" ? "numeric" : filter === "dec" || filter === "sdec" ? "decimal" : undefined);
+  return <input id={id} type={type} className={`field ${mono ? "font-mono" : ""}`} value={value} placeholder={placeholder} inputMode={im} maxLength={maxLength} autoComplete={filter ? "off" : undefined}
+    onChange={(e) => onChange(applyFilter(e.target.value, filter))} {...rest} />;
 }
 
 /** Valor que persiste no navegador (localStorage). */

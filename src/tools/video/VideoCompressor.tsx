@@ -79,13 +79,13 @@ export default function VideoCompressor() {
               </Field>
             )}
             {mode === "bitrate" && (
-              <Field label="Bitrate de vídeo" htmlFor="br">
+              <Field label="Bitrate de vídeo" info={"Quantidade de dados por segundo de vídeo. Mais kb/s = mais qualidade e arquivo maior. Referência: 1.000–2.500 kb/s para 720p e 2.500–5.000 kb/s para 1080p."} htmlFor="br">
                 <NumberInput id="br" value={bitrate} onChange={setBitrate} min={100} max={50000} step={100} suffix="kb/s" disabled={job.running} />
               </Field>
             )}
             {mode === "size" && (
               <Field label="Tamanho final desejado" htmlFor="tmb" hint={info ? `Bitrate de vídeo estimado: ${sizeBitrate} kb/s (original: ${formatBytes(m.file!.size)})` : undefined}>
-                <NumberInput id="tmb" value={targetMB} onChange={setTargetMB} min={1} max={4000} step={1} suffix="MB" disabled={job.running} />
+                <NumberInput id="tmb" value={targetMB} onChange={setTargetMB} min={1} max={4000} step={1} decimal suffix="MB" disabled={job.running} />
               </Field>
             )}
             <Field label="Resolução máxima" htmlFor="res" hint="Reduzir a resolução diminui bastante o tamanho.">

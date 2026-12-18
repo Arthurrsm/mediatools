@@ -151,11 +151,11 @@ export default function VideoMerge() {
           </Field>
           {!willCopy && (
             <>
-              <Field label="Resolução final" htmlFor="mres">
+              <Field label="Resolução final" info={"Tamanho do vídeo final. Vídeos de tamanhos diferentes são ajustados a ela, com faixas pretas quando a proporção não bate."} htmlFor="mres">
                 <Select id="mres" value={res} onChange={setRes} disabled={job.running}
                   options={[{ value: "first", label: "Igual ao primeiro vídeo" }, { value: "1920x1080", label: "1920×1080" }, { value: "1280x720", label: "1280×720" }, { value: "1080x1920", label: "1080×1920 (vertical)" }, { value: "854x480", label: "854×480" }]} />
               </Field>
-              <Field label="FPS final" htmlFor="mfps">
+              <Field label="FPS final" info={"Quadros por segundo do vídeo final. 30 é o comum; 24 dá aspecto de cinema; 60 deixa movimentos mais suaves (e o arquivo maior)."} htmlFor="mfps">
                 <Select id="mfps" value={fps} onChange={setFps} disabled={job.running} options={[24, 25, 30, 50, 60].map((v) => ({ value: v, label: `${v} fps` }))} />
               </Field>
             </>

@@ -65,7 +65,7 @@ export default function VideoSplit() {
               </Field>
             ) : (
               <Field label="Duração de cada parte" htmlFor="dur">
-                <NumberInput id="dur" value={partSec} onChange={setPartSec} min={1} step={1} suffix="segundos" disabled={job.running} />
+                <NumberInput id="dur" value={partSec} onChange={setPartSec} min={1} step={1} decimal suffix="segundos" disabled={job.running} />
               </Field>
             )}
             <Field label="Precisão" hint={precise === "fast" ? "Sem recodificar (rápido e sem perda); os cortes caem nos quadros-chave mais próximos, então as partes podem variar alguns segundos." : "Recodifica para cortar exatamente nos tempos calculados."}>

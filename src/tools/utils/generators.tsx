@@ -3,14 +3,35 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, RefreshCw, Upload, ClipboardPaste } from "lucide-react";
 import { Section } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { Checkbox, Field, Range, Segmented, Select } from "@/components/ui/Fields";
+import { Checkbox, Field, NumberInput, Range, Segmented, Select, cleanNumber } from "@/components/ui/Fields";
 import { downloadBlob } from "@/lib/files";
-import { CopyButton, DownloadText, OutputBox, TextArea, TextInput, pick, randInt, shuffle } from "./ui";
+import { CopyButton, DownloadText, OutputBox, TextArea, TextInput, pick, randInt, shuffle, type InputFilter } from "./ui";
 import { CAPITAL, DDD, UFS, cpfState, genCnh, genCnpj, genCns, genCpf, genPis, genPlaca, genRenavam, genRg, genTitulo, luhnComplete, luhnValid, validCnpj, validCpf } from "./br";
 
 function Count({ value, onChange, max = 100 }: { value: number; onChange: (n: number) => void; max?: number }) {
-  return <Field label="Quantidade" htmlFor="g-n"><TextInput id="g-n" type="number" min={1} max={max} value={value} onChange={(v) => onChange(Math.max(1, Math.min(max, Math.floor(Number(v)) || 1)))} /></Field>;
+  return <Field label="Quantidade" htmlFor="g-n"><NumberInput id="g-n" min={1} max={max} value={value} onChange={(v) => Number.isFinite(v) && onChange(Math.min(max, v))} /></Field>;
 }
+/** Valor do Pix: número com no máximo 2 casas decimais. */
+const pixAmount = (v: string) => { const c = cleanNumber(v, { negative: false }); const m = c.match(/^(\d*)([,.]\d{0,2})?/); return m ? m[0] : ""; };
+/** Identificador do Pix (txid): só letras e números, sem acentos. */
+const pixTxid = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]/g, "");
+const cardDigits = (v: string) => v.replace(/[^\d ]/g, "");
+const phoneChars = (v: string) => v.replace(/[^\d ()-]/g, "");
+const hexColor = (v: string) => "#" + v.replace(/[^0-9a-fA-F]/g, "").slice(0, 6);
+const digits = (v: string) => v.replace(/\D/g, "");
+/** O que cada tipo de código de barras aceita. */
+const barcodeFilters: Record<string, [InputFilter, string]> = {
+  CODE128: [(v) => v.replace(/[^\x20-\x7e]/g, ""), "Qualquer texto, números e símbolos comuns, sem acentos."],
+  EAN13: [(v) => digits(v).slice(0, 13), "Só números: 12 dígitos (o 13º, verificador, é calculado sozinho) ou os 13 completos."],
+  EAN8: [(v) => digits(v).slice(0, 8), "Só números: 7 dígitos (o 8º, verificador, é calculado sozinho) ou os 8 completos."],
+  UPC: [(v) => digits(v).slice(0, 12), "Só números: 11 dígitos (o 12º, verificador, é calculado sozinho) ou os 12 completos."],
+  CODE39: [(v) => v.toUpperCase().replace(/[^0-9A-Z \-.$/+%]/g, ""), "Letras maiúsculas sem acento, números, espaço e os símbolos - . $ / + %."],
+  ITF14: [(v) => digits(v).slice(0, 14), "Só números: 13 dígitos (o verificador é calculado) ou os 14 completos."],
+  ITF: [digits, "Só números, em quantidade par (os dígitos são codificados em pares)."],
+  codabar: [(v) => v.toUpperCase().replace(/[^0-9ABCD\-$:/.+]/g, ""), "Números e - $ : / . +, começando e terminando com A, B, C ou D (ex.: A12345B)."],
+  MSI: [digits, "Só números."],
+  pharmacode: [(v) => digits(v).slice(0, 6), "Só números, de 3 a 131070."],
+};
 const canvasBlob = (c: HTMLCanvasElement) => new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
 
 // ───────────── QR Code ─────────────
@@ -24,7 +45,7 @@ const plain = (s: string, n: number) => s.normalize("NFD").replace(/[\u0300-\u03
 export function pixPayload(key: string, name: string, city: string, amount: string, txid: string, desc: string): string {
   const acc = emv("00", "br.gov.bcb.pix") + emv("01", key.trim()) + (desc ? emv("02", plain(desc, 50)) : "");
   let p = emv("00", "01") + emv("26", acc) + emv("52", "0000") + emv("53", "986");
-  const v = Number(amount.replace(/\./g, "").replace(",", "."));
+  const v = Number(amount.replace(",", "."));
   if (v > 0) p += emv("54", v.toFixed(2));
   p += emv("58", "BR") + emv("59", plain(name, 25) || "N") + emv("60", plain(city, 15) || "BRASIL") + emv("62", emv("05", plain(txid, 25).replace(/ /g, "") || "***"));
   p += "6304";
@@ -64,7 +85,7 @@ export function QrGenerator() {
         setErr("");
       }).catch((e) => setErr(/too big|amount of data/i.test(String(e)) ? "Conteúdo grande demais para um QR Code." : String(e)));
   }, [value, size, fg, bg, ecl]);
-  const inp = (k: string, label: string, ph = "", type = "text") => <Field label={label} htmlFor={`qr-${k}`}><TextInput id={`qr-${k}`} type={type} value={f[k] ?? ""} onChange={set(k)} placeholder={ph} /></Field>;
+  const inp = (k: string, label: string, ph = "", o: { info?: React.ReactNode; filter?: InputFilter; maxLength?: number; type?: string } = {}) => <Field label={label} htmlFor={`qr-${k}`} info={o.info}><TextInput id={`qr-${k}`} type={o.type ?? "text"} value={f[k] ?? ""} onChange={set(k)} placeholder={ph} filter={o.filter} maxLength={o.maxLength} /></Field>;
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_22rem]">
       <div className="space-y-5">
@@ -72,19 +93,19 @@ export function QrGenerator() {
           <Segmented value={type} onChange={setType} options={[{ value: "text", label: "Link / texto" }, { value: "pix", label: "Pix" }, { value: "wifi", label: "Wi-Fi" }, { value: "whatsapp", label: "WhatsApp" }, { value: "vcard", label: "Contato" }, { value: "email", label: "E-mail" }, { value: "tel", label: "Telefone" }, { value: "sms", label: "SMS" }]} />
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             {type === "text" && <div className="sm:col-span-2"><TextArea value={f.text ?? ""} onChange={set("text")} rows={4} testId="qr-text" placeholder="https://seusite.com ou qualquer texto" /></div>}
-            {type === "wifi" && <>{inp("ssid", "Nome da rede (SSID)")}{inp("pass", "Senha")}<Field label="Segurança" htmlFor="qr-enc"><Select id="qr-enc" value={f.enc ?? "WPA"} onChange={set("enc")} options={[{ value: "WPA", label: "WPA/WPA2/WPA3" }, { value: "WEP", label: "WEP" }, { value: "nopass", label: "Sem senha" }]} /></Field><div className="self-end"><Checkbox checked={f.hidden === "1"} onChange={(v) => set("hidden")(v ? "1" : "")} label="Rede oculta" /></div></>}
-            {type === "whatsapp" && <>{inp("country", "País (DDI)", "55")}{inp("phone", "Número com DDD", "11 91234-5678")}<div className="sm:col-span-2">{inp("msg", "Mensagem (opcional)")}</div></>}
+            {type === "wifi" && <>{inp("ssid", "Nome da rede (SSID)")}{inp("pass", "Senha")}<Field label="Segurança" htmlFor="qr-enc" info="Tipo de proteção da rede. Quase todos os roteadores atuais usam WPA/WPA2/WPA3. Escolha WEP só em roteadores muito antigos e “Sem senha” para redes abertas. Confira nas configurações do roteador ou do Wi-Fi do celular."><Select id="qr-enc" value={f.enc ?? "WPA"} onChange={set("enc")} options={[{ value: "WPA", label: "WPA/WPA2/WPA3" }, { value: "WEP", label: "WEP" }, { value: "nopass", label: "Sem senha" }]} /></Field><div className="self-end"><Checkbox checked={f.hidden === "1"} onChange={(v) => set("hidden")(v ? "1" : "")} label="Rede oculta" /></div></>}
+            {type === "whatsapp" && <>{inp("country", "País (DDI)", "55", { filter: "int", maxLength: 4, info: "Código do país, sem o +. Brasil é 55." })}{inp("phone", "Número com DDD", "11 91234-5678")}<div className="sm:col-span-2">{inp("msg", "Mensagem (opcional)")}</div></>}
             {type === "email" && <>{inp("to", "Para", "nome@exemplo.com")}{inp("subject", "Assunto")}<div className="sm:col-span-2">{inp("body", "Mensagem")}</div></>}
             {(type === "tel" || type === "sms") && <>{inp("phone", "Telefone", "+55 11 91234-5678")}{type === "sms" && inp("msg", "Mensagem")}</>}
             {type === "vcard" && <>{inp("first", "Nome")}{inp("last", "Sobrenome")}{inp("phone", "Celular")}{inp("email", "E-mail")}{inp("org", "Empresa")}{inp("url", "Site")}</>}
-            {type === "pix" && <>{inp("key", "Chave Pix", "CPF, CNPJ, e-mail, celular (+55…) ou chave aleatória")}{inp("name", "Nome do recebedor")}{inp("city", "Cidade")}{inp("amount", "Valor (opcional)", "0,00")}{inp("txid", "Identificador (opcional)")}{inp("desc", "Descrição (opcional)")}</>}
+            {type === "pix" && <>{inp("key", "Chave Pix", "CPF, CNPJ, e-mail, celular (+55…) ou chave aleatória", { info: "A chave cadastrada no seu banco. Celular vai com +55 e DDD (ex.: +5511912345678); CPF e CNPJ só com números." })}{inp("name", "Nome do recebedor", "", { maxLength: 25, info: "Nome que aparece para quem paga. O padrão do Pix aceita até 25 caracteres; acentos e símbolos são removidos." })}{inp("city", "Cidade", "", { maxLength: 15, info: "Cidade do recebedor. O padrão do Pix aceita até 15 caracteres; acentos são removidos." })}{inp("amount", "Valor (opcional)", "0,00", { filter: pixAmount, info: "Valor em reais, com vírgula ou ponto para os centavos (ex.: 25,90). Deixe vazio para quem paga digitar o valor." })}{inp("txid", "Identificador (opcional)", "ex.: PEDIDO123", { filter: pixTxid, maxLength: 25, info: "Código para você reconhecer este pagamento no extrato (ex.: número do pedido). Só letras e números, sem espaços, acentos ou símbolos, até 25 caracteres. Vazio, o banco usa um identificador padrão." })}{inp("desc", "Descrição (opcional)", "", { maxLength: 50, info: "Mensagem curta para quem paga. Nem todos os bancos mostram essa descrição." })}</>}
           </div>
           {type === "pix" && <p className="mt-3 text-xs text-muted">Gera um Pix “copia e cola” estático, no padrão do Banco Central. Confira os dados no app do banco antes de divulgar.</p>}
         </Section>
         <Section title="Aparência">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Tamanho" htmlFor="qr-sz"><Range id="qr-sz" value={size} onChange={setSize} min={128} max={2048} step={64} format={(v) => `${v} px`} /></Field>
-            <Field label="Correção de erros" htmlFor="qr-ecl"><Select id="qr-ecl" value={ecl} onChange={setEcl} options={[{ value: "L", label: "Baixa (7%)" }, { value: "M", label: "Média (15%)" }, { value: "Q", label: "Alta (25%)" }, { value: "H", label: "Máxima (30%)" }]} /></Field>
+            <Field label="Correção de erros" htmlFor="qr-ecl" info="Quanto do QR Code pode ficar danificado, sujo ou coberto (por um logo, por exemplo) e ainda assim ser lido. Níveis maiores deixam o código mais denso. Para uso comum, Média é suficiente."><Select id="qr-ecl" value={ecl} onChange={setEcl} options={[{ value: "L", label: "Baixa (7%)" }, { value: "M", label: "Média (15%)" }, { value: "Q", label: "Alta (25%)" }, { value: "H", label: "Máxima (30%)" }]} /></Field>
             <Field label="Cor" htmlFor="qr-fg"><input id="qr-fg" type="color" className="h-10 w-full cursor-pointer rounded-lg border border-border bg-surface" value={fg} onChange={(e) => setFg(e.target.value)} /></Field>
             <Field label="Fundo" htmlFor="qr-bg"><input id="qr-bg" type="color" className="h-10 w-full cursor-pointer rounded-lg border border-border bg-surface" value={bg} onChange={(e) => setBg(e.target.value)} /></Field>
           </div>
@@ -187,10 +208,10 @@ export function BarcodeGenerator() {
     <div className="space-y-5">
       <Section title="Código">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Tipo" htmlFor="bc-f"><Select id="bc-f" value={fmt} onChange={(x) => { setFmt(x); setV(barcodeFormats.find((f) => f.value === x)!.ex); }} options={barcodeFormats} /></Field>
-          <Field label="Valor" htmlFor="bc-v"><TextInput id="bc-v" value={v} onChange={setV} mono /></Field>
+          <Field label="Tipo" htmlFor="bc-f" info="EAN-13 e EAN-8 são os códigos de produtos no varejo (EAN-13 é o mais comum no Brasil); UPC-A é o equivalente nos EUA. ITF-14 vai em caixas de transporte. CODE 128 aceita qualquer texto e serve para uso interno (estoque, etiquetas). CODE 39, Codabar, MSI e Pharmacode são padrões antigos ou de nicho."><Select id="bc-f" value={fmt} onChange={(x) => { setFmt(x); setV(barcodeFormats.find((f) => f.value === x)!.ex); }} options={barcodeFormats} /></Field>
+          <Field label="Valor" htmlFor="bc-v" info={barcodeFilters[fmt]?.[1] ?? "Qualquer texto sem acentos."}><TextInput id="bc-v" value={v} onChange={setV} mono filter={barcodeFilters[fmt]?.[0]} /></Field>
           <Field label="Altura" htmlFor="bc-h"><Range id="bc-h" value={height} onChange={setHeight} min={30} max={250} format={(x) => `${x} px`} /></Field>
-          <Field label="Largura das barras" htmlFor="bc-w"><Range id="bc-w" value={width} onChange={setWidth} min={1} max={5} format={(x) => `${x} px`} /></Field>
+          <Field label="Largura das barras" htmlFor="bc-w" info="Espessura da barra mais fina, em pixels. Barras mais largas deixam o código maior e mais fácil de ler por leitores simples e em impressoras de baixa resolução."><Range id="bc-w" value={width} onChange={setWidth} min={1} max={5} format={(x) => `${x} px`} /></Field>
         </div>
         <div className="mt-3"><Checkbox checked={showText} onChange={setShowText} label="Mostrar o número embaixo" /></div>
         {(fmt === "EAN13" || fmt === "EAN8" || fmt === "UPC") && <p className="mt-2 text-xs text-muted">O último dígito (verificador) é calculado sozinho se você digitar um a menos.</p>}
@@ -383,8 +404,8 @@ export function PersonGenerator() {
           <Count value={n} onChange={setN} max={50} />
           <Field label="Sexo" htmlFor="pg-s"><Select id="pg-s" value={sex} onChange={setSex} options={[{ value: "any", label: "Qualquer" }, { value: "M", label: "Masculino" }, { value: "F", label: "Feminino" }]} /></Field>
           <Field label="Estado" htmlFor="pg-uf"><Select id="pg-uf" value={uf} onChange={setUf} options={[{ value: "", label: "Qualquer" }, ...UFS.map((u) => ({ value: u, label: u }))]} /></Field>
-          <Field label="Idade de" htmlFor="pg-a1"><TextInput id="pg-a1" type="number" min={0} max={100} value={age[0]} onChange={(v) => setAge([Math.max(0, Math.min(100, Number(v) || 0)), age[1]])} /></Field>
-          <Field label="até" htmlFor="pg-a2"><TextInput id="pg-a2" type="number" min={0} max={100} value={age[1]} onChange={(v) => setAge([age[0], Math.max(0, Math.min(100, Number(v) || 0))])} /></Field>
+          <Field label="Idade de" htmlFor="pg-a1"><NumberInput id="pg-a1" min={0} max={100} value={age[0]} onChange={(v) => Number.isFinite(v) && setAge([Math.min(100, v), age[1]])} /></Field>
+          <Field label="até" htmlFor="pg-a2"><NumberInput id="pg-a2" min={0} max={100} value={age[1]} onChange={(v) => Number.isFinite(v) && setAge([age[0], Math.min(100, v)])} /></Field>
           <Button onClick={() => setSeed(seed + 1)}><RefreshCw size={16} /> Gerar</Button>
         </div>
       </Section>
@@ -430,7 +451,7 @@ export function CardGenerator() {
     <div className="space-y-5">
       <Section title="Opções">
         <div className="flex flex-wrap items-end gap-4">
-          <Field label="Bandeira" htmlFor="cc-b"><Select id="cc-b" value={brand} onChange={setBrand} options={BRANDS} /></Field>
+          <Field label="Bandeira" htmlFor="cc-b" info="A bandeira define o início do número (ex.: Visa começa com 4, Mastercard com 51 a 55) e a quantidade de dígitos. Os números são fictícios: passam na validação de formato (Luhn), mas não funcionam para compras."><Select id="cc-b" value={brand} onChange={setBrand} options={BRANDS} /></Field>
           <Count value={n} onChange={setN} max={50} />
           <Button onClick={() => setSeed(seed + 1)}><RefreshCw size={16} /> Gerar</Button>
         </div>
@@ -440,7 +461,7 @@ export function CardGenerator() {
         <p className="mt-3 text-xs text-muted">Números fictícios que só passam na verificação de formato (algoritmo de Luhn). Servem para testar formulários e lojas em modo de teste; não têm saldo nem conta e não funcionam em compras.</p>
       </Section>
       <Section title="Verificar um número (algoritmo de Luhn)">
-        <TextInput value={check} onChange={setCheck} placeholder="Digite o número do cartão" mono inputMode="numeric" />
+        <TextInput value={check} onChange={setCheck} placeholder="Digite o número do cartão" mono filter={cardDigits} maxLength={23} />
         {check.replace(/\D/g, "").length >= 12 && <p className={`mt-2 text-sm ${luhnValid(check) ? "text-brand" : "text-danger"}`}>{luhnValid(check) ? "Formato válido." : "Formato inválido."}</p>}
       </Section>
     </div>
@@ -479,14 +500,14 @@ export function RandomPicker() {
         <Segmented value={mode} onChange={(v) => { setMode(v); setRes(null); }} options={[{ value: "num", label: "Números" }, { value: "names", label: "Nomes" }, { value: "teams", label: "Equipes" }]} />
         <div className="mt-4 flex flex-wrap items-end gap-4">
           {mode === "num" && <>
-            <Field label="De" htmlFor="rp-min"><TextInput id="rp-min" type="number" value={min} onChange={(v) => setMin(Math.floor(Number(v)) || 0)} /></Field>
-            <Field label="Até" htmlFor="rp-max"><TextInput id="rp-max" type="number" value={max} onChange={(v) => setMax(Math.floor(Number(v)) || 0)} /></Field>
+            <Field label="De" htmlFor="rp-min"><NumberInput id="rp-min" value={min} onChange={(v) => Number.isFinite(v) && setMin(v)} /></Field>
+            <Field label="Até" htmlFor="rp-max"><NumberInput id="rp-max" value={max} onChange={(v) => Number.isFinite(v) && setMax(v)} /></Field>
             <Count value={qty} onChange={setQty} max={1000} />
             <div className="flex flex-col gap-1"><Checkbox checked={unique} onChange={setUnique} label="Sem repetir" /><Checkbox checked={sorted} onChange={setSorted} label="Em ordem crescente" /></div>
           </>}
           {mode !== "num" && <div className="w-full"><TextArea value={names} onChange={setNames} rows={6} placeholder="Um nome por linha" testId="names" /></div>}
           {mode === "names" && <Count value={qty} onChange={setQty} max={1000} />}
-          {mode === "teams" && <Field label="Número de equipes" htmlFor="rp-t"><TextInput id="rp-t" type="number" min={2} max={100} value={teams} onChange={(v) => setTeams(Math.max(2, Math.min(100, Number(v) || 2)))} /></Field>}
+          {mode === "teams" && <Field label="Número de equipes" htmlFor="rp-t"><NumberInput id="rp-t" min={2} max={100} value={teams} onChange={(v) => Number.isFinite(v) && setTeams(Math.min(100, v))} /></Field>}
           <Button size="lg" onClick={draw} data-testid="draw">Sortear</Button>
         </div>
         {err && <p role="alert" className="mt-3 text-sm text-danger">{err}</p>}
@@ -553,8 +574,8 @@ export function WhatsappLink() {
     <div className="space-y-5">
       <Section title="Seu número">
         <div className="grid gap-4 sm:grid-cols-[6rem_1fr]">
-          <Field label="DDI" htmlFor="wa-ddi"><TextInput id="wa-ddi" value={ddi} onChange={setDdi} inputMode="numeric" /></Field>
-          <Field label="Celular com DDD" htmlFor="wa-ph"><TextInput id="wa-ph" value={phone} onChange={setPhone} placeholder="11 91234-5678" inputMode="tel" /></Field>
+          <Field label="DDI" htmlFor="wa-ddi" info="Código do país, sem o +. Brasil é 55."><TextInput id="wa-ddi" value={ddi} onChange={setDdi} filter="int" maxLength={4} /></Field>
+          <Field label="Celular com DDD" htmlFor="wa-ph"><TextInput id="wa-ph" value={phone} onChange={setPhone} placeholder="11 91234-5678" inputMode="tel" filter={phoneChars} maxLength={20} /></Field>
         </div>
         <div className="mt-4"><Field label="Mensagem pronta (opcional)" htmlFor="wa-m"><TextArea id="wa-m" value={msg} onChange={setMsg} rows={3} placeholder="Olá! Vim pelo site e gostaria de…" /></Field></div>
         {ddi === "55" && local.length > 0 && local.length !== 10 && local.length !== 11 && <p className="mt-2 text-sm text-warning">Números do Brasil têm DDD + 8 ou 9 dígitos.</p>}
@@ -601,7 +622,7 @@ export function ColorTool() {
       <Section title="Cor">
         <div className="flex flex-wrap items-center gap-4">
           <input type="color" value={fromHex(hex) ? toHex(rgb) : "#000000"} onChange={(e) => setHex(e.target.value)} className="h-20 w-28 cursor-pointer rounded-lg border border-border bg-surface" aria-label="Escolher cor" />
-          <Field label="HEX" htmlFor="ct-h"><TextInput id="ct-h" value={hex} onChange={setHex} mono /></Field>
+          <Field label="HEX" htmlFor="ct-h"><TextInput id="ct-h" value={hex} onChange={setHex} mono filter={hexColor} maxLength={7} /></Field>
           <Button variant="secondary" onClick={() => setHex(toHex(hslToRgb([randInt(360), 50 + randInt(40), 35 + randInt(30)])))}><RefreshCw size={16} /> Cor aleatória</Button>
         </div>
         <ul className="mt-4 grid gap-2 sm:grid-cols-2">{formats.map(([k, v]) => <li key={k} className="flex items-center gap-2"><span className="w-12 text-sm text-muted">{k}</span><code className="flex-1 rounded bg-surface-2 px-2 py-1 text-sm">{v}</code><CopyButton text={v} /></li>)}</ul>

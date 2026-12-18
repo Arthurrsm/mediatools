@@ -75,8 +75,8 @@ export default function VideoCrop() {
             </div>
             <PreviewNote />
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <Field label="X" htmlFor="cx"><NumberInput id="cx" value={rect.x} onChange={setNum("x")} min={0} max={W} disabled={job.running} /></Field>
-              <Field label="Y" htmlFor="cy"><NumberInput id="cy" value={rect.y} onChange={setNum("y")} min={0} max={H} disabled={job.running} /></Field>
+              <Field label="X" info={"Distância, em pixels, da borda esquerda do vídeo até o início do recorte."} htmlFor="cx"><NumberInput id="cx" value={rect.x} onChange={setNum("x")} min={0} max={W} disabled={job.running} /></Field>
+              <Field label="Y" info={"Distância, em pixels, do topo do vídeo até o início do recorte."} htmlFor="cy"><NumberInput id="cy" value={rect.y} onChange={setNum("y")} min={0} max={H} disabled={job.running} /></Field>
               <Field label="Largura" htmlFor="cw"><NumberInput id="cw" value={rect.w} onChange={setNum("w")} min={16} max={W} disabled={job.running || !!r} /></Field>
               <Field label="Altura" htmlFor="ch"><NumberInput id="ch" value={rect.h} onChange={setNum("h")} min={16} max={H} disabled={job.running || !!r} /></Field>
             </div>
