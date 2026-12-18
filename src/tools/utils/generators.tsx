@@ -58,7 +58,11 @@ export function QrGenerator() {
     if (!canvasRef.current) return;
     if (!value) { canvasRef.current.getContext("2d")?.clearRect(0, 0, 9999, 9999); return; }
     import("qrcode").then((Q) => Q.toCanvas(canvasRef.current!, value, { width: size, margin: 2, color: { dark: fg, light: bg }, errorCorrectionLevel: ecl }))
-      .then(() => setErr("")).catch((e) => setErr(/too big|amount of data/i.test(String(e)) ? "Conteúdo grande demais para um QR Code." : String(e)));
+      .then(() => {
+        // a biblioteca fixa largura/altura em px no estilo; a prévia deve ter sempre o mesmo tamanho na tela
+        const c = canvasRef.current; if (c) { c.style.width = ""; c.style.height = ""; }
+        setErr("");
+      }).catch((e) => setErr(/too big|amount of data/i.test(String(e)) ? "Conteúdo grande demais para um QR Code." : String(e)));
   }, [value, size, fg, bg, ecl]);
   const inp = (k: string, label: string, ph = "", type = "text") => <Field label={label} htmlFor={`qr-${k}`}><TextInput id={`qr-${k}`} type={type} value={f[k] ?? ""} onChange={set(k)} placeholder={ph} /></Field>;
   return (
@@ -87,11 +91,11 @@ export function QrGenerator() {
         </Section>
       </div>
       <Section title="QR Code" className="self-start lg:sticky lg:top-20">
-        <canvas ref={canvasRef} className="mx-auto h-auto w-full max-w-[20rem] rounded-lg" data-testid="qr-canvas" />
+        <canvas ref={canvasRef} className="mx-auto aspect-square h-auto w-full max-w-[20rem] rounded-lg [image-rendering:pixelated]" data-testid="qr-canvas" />
         {err && <p role="alert" className="mt-2 text-sm text-danger">{err}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <Button disabled={!value || !!err} onClick={async () => downloadBlob(await canvasBlob(canvasRef.current!), "qrcode.png")}><Download size={16} /> PNG</Button>
-          <Button variant="secondary" disabled={!value || !!err} onClick={async () => { const Q = await import("qrcode"); downloadBlob(new Blob([await Q.toString(value, { type: "svg", margin: 2, color: { dark: fg, light: bg }, errorCorrectionLevel: ecl })], { type: "image/svg+xml" }), "qrcode.svg"); }}><Download size={16} /> SVG</Button>
+          <Button variant="secondary" disabled={!value || !!err} onClick={async () => { const Q = await import("qrcode"); downloadBlob(new Blob([await Q.toString(value, { type: "svg", width: size, margin: 2, color: { dark: fg, light: bg }, errorCorrectionLevel: ecl })], { type: "image/svg+xml" }), "qrcode.svg"); }}><Download size={16} /> SVG</Button>
           {type === "pix" && value && <CopyButton text={value} label="Copiar Pix copia e cola" />}
         </div>
       </Section>
@@ -192,7 +196,7 @@ export function BarcodeGenerator() {
         {(fmt === "EAN13" || fmt === "EAN8" || fmt === "UPC") && <p className="mt-2 text-xs text-muted">O último dígito (verificador) é calculado sozinho se você digitar um a menos.</p>}
       </Section>
       <Section title="Resultado">
-        <div className="overflow-x-auto rounded-lg bg-white p-3 text-center"><svg ref={svgRef} className={err ? "opacity-20" : ""} data-testid="barcode" /></div>
+        <div className="overflow-x-auto rounded-lg bg-white p-3 text-center"><svg ref={svgRef} className={`mx-auto h-auto max-h-64 max-w-full ${err ? "opacity-20" : ""}`} data-testid="barcode" /></div>
         {err && <p role="alert" className="mt-2 text-sm text-danger">{err}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <Button disabled={!!err} onClick={async () => {
