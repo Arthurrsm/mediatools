@@ -61,6 +61,14 @@ Esse comando gera `dist/MediaTools-Setup-<versão>.exe` e `dist/latest.yml`, com
 
 Os ajustes do MediaTools ficam em `build/instalador.nsh`. A versão vem do `package.json`.
 
+### Numeração das versões
+
+A versão (`package.json`) segue o padrão *maior.menor.correção*:
+
+- **Correção** (1.1.0 → 1.1.1): correções de erros, sem novidades.
+- **Menor** (1.1.x → 1.2.0): novidades importantes, como ferramentas ou abas novas. A correção volta a 0.
+- **Maior** (1.x → 2.0.0): mudanças completas, como um redesign visual e de marca ou uma nova proposta para o site. Os outros dois números voltam a 0.
+
 ## Atualização do programa
 
 Segue o modelo do Chrome, do Firefox e do VS Code, com o [electron-updater](https://www.electron.build/auto-update):
