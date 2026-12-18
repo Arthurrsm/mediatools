@@ -17,7 +17,7 @@ export interface DragItem { kind: "media" | "text" | "shape" | "effect" | "look"
 export const DRAG_MIME = "application/x-mediatools-item";
 
 type Drag =
-  | { mode: "move"; ids: string[]; x0: number; y0: number; orig: Map<string, { start: number; track: string }>; lastOk: Map<string, { start: number; track: string }> }
+  | { mode: "move"; ids: string[]; x0: number; y0: number; orig: Map<string, { start: number; track: string }>; lastOk: Map<string, { start: number; track: string }>; lastDt: number }
   | { mode: "trim-l" | "trim-r"; id: string; x0: number; orig: Clip }
   | { mode: "trans"; id: string; x0: number; side: "l" | "r" | "body"; dur0: number }
   | { mode: "seek" }
@@ -70,23 +70,42 @@ export function Timeline(p: {
       const sp = pts(ex); let g: number | null = null;
       const s1 = snapTo(first.start + dt, sp, tol), s2 = snapTo(first.start + dt + fc.dur, sp, tol);
       if (s1 !== null) { dt = s1 - first.start; g = s1; } else if (s2 !== null) { dt = s2 - fc.dur - first.start; g = s2; }
-      setGuide(g);
       const minStart = Math.min(...d.ids.map((id) => d.orig.get(id)!.start));
+      // arredonda para o quadro, exceto quando encaixou numa borda (clipes com duração quebrada, ex. 10,034 s)
+      if (g === null) dt = Math.round(dt * fps) / fps;
       if (minStart + dt < 0) dt = -minStart;
-      dt = Math.round(dt * fps) / fps;
       let targetTrack: Track | null = null;
       if (d.ids.length === 1) { const tr = trackAtY(e.clientY); const src = seq.tracks.find((t) => t.id === first.track)!; if (tr && tr.kind === src.kind && !tr.locked) targetTrack = tr; }
-      const next = new Map<string, { start: number; track: string }>();
-      let ok = true;
-      for (const id of d.ids) {
-        const o = d.orig.get(id)!; const c = seq.clips.find((x) => x.id === id)!;
-        const tr = targetTrack?.id ?? o.track;
-        const st = o.start + dt;
-        if (!isFree(seq, tr, st, c.dur, ex)) ok = false;
-        next.set(id, { start: st, track: tr });
+      const place = (delta: number) => {
+        const next = new Map<string, { start: number; track: string }>();
+        for (const id of d.ids) {
+          const o = d.orig.get(id)!; const c = seq.clips.find((x) => x.id === id)!;
+          const tr = targetTrack?.id ?? o.track; const st = o.start + delta;
+          if (st < -1e-6 || !isFree(seq, tr, st, c.dur, ex)) return null;
+          next.set(id, { start: Math.max(0, st), track: tr });
+        }
+        return next;
+      };
+      let next = place(dt);
+      if (!next) {
+        // bateu em outro clipe: encosta nele (em vez de parar onde estava), se isso ficar mais perto do mouse
+        const cands: number[] = [];
+        for (const id of d.ids) {
+          const o = d.orig.get(id)!; const c = seq.clips.find((x) => x.id === id)!;
+          const tr = targetTrack?.id ?? o.track;
+          for (const ob of seq.clips) if (ob.track === tr && !ex.has(ob.id)) cands.push(clipEnd(ob) - o.start, ob.start - c.dur - o.start);
+        }
+        cands.sort((a, b) => Math.abs(a - dt) - Math.abs(b - dt));
+        const lastDist = Math.abs(d.lastDt - dt);
+        for (const cd of cands) {
+          if (Math.abs(cd - dt) >= lastDist) break;
+          const n = place(cd);
+          if (n) { next = n; dt = cd; g = d.orig.get(d.ids[0])!.start + cd; break; }
+        }
       }
-      const use = ok ? next : d.lastOk;
-      if (ok) d.lastOk = next;
+      setGuide(g);
+      const use = next ?? d.lastOk;
+      if (next) { d.lastOk = next; d.lastDt = dt; }
       p.commit((s) => ({ ...s, clips: s.clips.map((c) => { const n = use.get(c.id); return n ? { ...c, start: n.start, track: n.track } : c; }) }), `move-${d.ids.join(",")}`);
       return;
     }
@@ -203,7 +222,7 @@ export function Timeline(p: {
     if (tr?.locked) return;
     const ids = [...sel].filter((id) => { const x = seq.clips.find((y) => y.id === id); return x && !seq.tracks.find((t) => t.id === x.track)?.locked; });
     const orig = new Map(ids.map((id) => { const x = seq.clips.find((y) => y.id === id)!; return [id, { start: x.start, track: x.track }]; }));
-    begin({ mode: "move", ids: [c.id, ...ids.filter((i) => i !== c.id)], x0: e.clientX, y0: e.clientY, orig, lastOk: new Map(orig) }, e);
+    begin({ mode: "move", ids: [c.id, ...ids.filter((i) => i !== c.id)], x0: e.clientX, y0: e.clientY, orig, lastOk: new Map(orig), lastDt: 0 }, e);
   };
   const trimDown = (c: Clip, side: "l" | "r", e: RPE) => {
     if (seq.tracks.find((t) => t.id === c.track)?.locked) return;

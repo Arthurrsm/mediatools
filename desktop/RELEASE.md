@@ -1,6 +1,6 @@
-## MediaTools para Windows 1.0.13
+## MediaTools para Windows 1.0.14
 
-Baixe o **MediaTools-Setup-1.0.13.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
+Baixe o **MediaTools-Setup-1.0.14.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
 
 **Diferença para a versão online** (<https://mediatools-one.vercel.app>): no app, "Vídeo por link" e "Recortar por link" aceitam páginas do YouTube, Vimeo, TikTok, Instagram e outros sites, sem limite de tamanho, porque usam o yt-dlp e o FFmpeg do seu computador. As demais ferramentas são as mesmas do site. A comparação completa está no [README](https://github.com/Arthurrsm/mediatools#duas-versões-online-e-app-para-windows).
 
@@ -9,7 +9,9 @@ Baixe o **MediaTools-Setup-1.0.13.exe** abaixo, em "Assets", e execute. O assist
 - O yt-dlp se atualiza sozinho toda vez que o aplicativo abre.
 - O MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar a qualquer momento pelo botão de versão no topo do aplicativo, pela tecla F7 ou em Ajuda → Procurar atualizações (o menu aparece ao apertar Alt).
 
-**Novidades da 1.0.13:** no editor de vídeo, selecione vários clipes de uma vez **clicando numa área vazia da linha do tempo e arrastando um retângulo** (com Shift ou Ctrl, soma à seleção). A linha do tempo rola sozinha quando o retângulo chega na borda. Depois, arraste qualquer clipe selecionado para mover todos juntos. Também há:
+**Novidades da 1.0.14:** no editor de vídeo, um clipe arrastado agora encosta direitinho no clipe vizinho. Antes, ele às vezes travava um pouco antes, deixando um vão, mesmo sem nada no caminho. Isso acontecia com vídeos cuja duração não fecha num quadro exato, como 10,034 s. Se o mouse passar do ponto, o clipe para colado no vizinho em vez de voltar para onde estava. As teclas , e . também respeitam isso.
+
+**1.0.13:** no editor de vídeo, selecione vários clipes de uma vez **clicando numa área vazia da linha do tempo e arrastando um retângulo** (com Shift ou Ctrl, soma à seleção). A linha do tempo rola sozinha quando o retângulo chega na borda. Depois, arraste qualquer clipe selecionado para mover todos juntos. Também há:
 - **Shift+End:** seleciona tudo depois do cursor, em todas as faixas. **Shift+Home** seleciona tudo antes dele.
 - **. e ,:** movem a seleção 1 quadro para a frente ou para trás. **Shift+. e Shift+,** movem 1 segundo.
 - As mesmas opções aparecem no menu Editar.

@@ -418,7 +418,7 @@ export default function VideoEditor() {
     if (Math.abs(dt) < 1e-6) return;
     const ids = new Set(sel.map((c) => c.id));
     if (sel.some((c) => !isFree(seq, c.track, c.start + dt, c.dur, ids))) { say("Não dá para mover: algum clipe encostaria em outro que não está selecionado.", true); return; }
-    commit((s) => ({ ...s, clips: s.clips.map((c) => (ids.has(c.id) ? { ...c, start: snapFrame(c.start + dt, s.fps) } : c)) }), "nudge");
+    commit((s) => ({ ...s, clips: s.clips.map((c) => (ids.has(c.id) ? { ...c, start: Math.max(0, c.start + dt) } : c)) }), "nudge");
   };
 
   // ── teclado ──
