@@ -63,25 +63,29 @@ Os ajustes do MediaTools ficam em `build/instalador.nsh`. A versão vem do `pack
 
 ## Atualização do programa
 
-Segue o padrão do electron-builder, com o [electron-updater](https://www.electron.build/auto-update):
+Segue o modelo do Chrome, do Firefox e do VS Code, com o [electron-updater](https://www.electron.build/auto-update):
 
-1. O app lê o `latest.yml` da última Release do GitHub (`releases/latest/download/latest.yml`). Ele não usa a API do GitHub, que limita as consultas.
-2. Se houver versão nova, pergunta se pode atualizar. Depois baixa o instalador e confere o SHA-512 publicado no `latest.yml`.
-3. Fecha o programa e roda o instalador com a tela de progresso (`--updated --force-run`). As atualizações pulam as perguntas, e o instalador abre o MediaTools de novo no fim.
+1. **Procura sozinho.** O app procura ao abrir e a cada 6 horas. Ele lê o `latest.yml` da última Release do GitHub, sem usar a API do GitHub, que limita as consultas.
+2. **Baixa em segundo plano.** O botão do topo mostra "Baixando… %", e dá para continuar usando o programa enquanto isso.
+3. **Baixa só o que mudou.** É o download diferencial: o app compara o mapa de blocos (`.blockmap`) do instalador novo com o do instalador que já está no computador e baixa só os pedaços diferentes, uma faixa por vez, porque o GitHub não aceita várias faixas numa só requisição. Numa medição entre duas versões reais, foram 2,5 MB em vez de 189 MB. Se algo falhar, ele baixa o instalador inteiro.
+4. **Confere o arquivo.** O resultado é verificado pelo SHA-512 publicado no `latest.yml`.
+5. **Instala quando você quiser.** Aparecem "Atualização pronta" e o botão "Reiniciar para atualizar". Reiniciar mostra o instalador com o progresso e abre o MediaTools de novo (`--updated --force-run`). Se você só fechar o programa, a atualização é instalada ao fechar, sem reabrir (`--updated`).
 
 Proteções:
 
-- Se alguém abrir o MediaTools enquanto o instalador ainda copia os arquivos, o app avisa "está sendo atualizado" em vez de abrir pela metade.
+- Se alguém abrir o MediaTools enquanto o instalador troca os arquivos, o app fecha na hora, sem segurar nenhum arquivo. A janela do instalador mostra o progresso.
 - Se a pasta `mt/` ainda não existir, o app mostra "Concluindo a instalação…" e espera.
+- Ao sair, o app espera o servidor interno fechar.
 
-O workflow `desktop-release.yml` testa tudo num Windows antes de publicar:
+O instalador é gerado com `differentialPackage`, que deixa os blocos estáveis entre versões, e a Release publica o `.exe`, o `.exe.blockmap` e o `latest.yml`.
 
-- instala a versão anterior;
-- atualiza do jeito antigo (`/S`);
-- atualiza pelo electron-updater (`--updated --force-run`);
-- faz a atualização silenciosa padrão.
+O workflow `desktop-release.yml` testa num Windows, antes de publicar:
 
-Em cada etapa, confere se os arquivos estão no lugar e se o app reabriu servindo o site.
+- a instalação da versão anterior;
+- a atualização do jeito antigo (`/S`);
+- o "Reiniciar para atualizar";
+- a instalação ao fechar, que não deve reabrir o app;
+- a atualização silenciosa.
 
 ## Componentes de terceiros
 

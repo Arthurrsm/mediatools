@@ -105,7 +105,20 @@ jobs:
           Wait-App "app reaberto depois da atualização pelo electron-updater"
           Stop-App
 
-          # 4) Instalação silenciosa padrão do electron-builder (/S --updated --force-run)
+          # 4) Instalação ao fechar o programa (--updated, sem --force-run): instala sem perguntas e NÃO reabre o app
+          Start-Process (Join-Path $dir 'MediaTools.exe')
+          Wait-App "app aberto antes de instalar ao fechar"
+          Stop-App
+          Run-Setup $setup @('--updated') "instalar ao fechar"
+          Check-Files "instalação ao fechar"
+          Start-Sleep -Seconds 8
+          if (Get-Process MediaTools -ErrorAction SilentlyContinue) { throw 'FALHOU: o app reabriu depois de instalar ao fechar' }
+          Write-Host 'OK: instalação ao fechar não reabriu o app'
+          Start-Process (Join-Path $dir 'MediaTools.exe')
+          Wait-App "app aberto depois da instalação ao fechar"
+          Stop-App
+
+          # 5) Instalação silenciosa padrão do electron-builder (/S --updated --force-run)
           Run-Setup $setup @('/S', '--updated', '--force-run') "atualização silenciosa"
           Check-Files "atualização silenciosa"
           Wait-App "app reaberto depois da atualização silenciosa"
@@ -119,7 +132,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           TAG="desktop-v$VERSION"
-          FILES=("dist/MediaTools-Setup-$VERSION.exe" "dist/latest.yml")
+          FILES=("dist/MediaTools-Setup-$VERSION.exe" "dist/MediaTools-Setup-$VERSION.exe.blockmap" "dist/latest.yml")
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${FILES[@]}" --clobber
           else

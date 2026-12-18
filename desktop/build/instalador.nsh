@@ -46,12 +46,15 @@
   ${endIf}
 !macroend
 
-; Página final: na atualização feita pelo programa, abre o MediaTools sozinho e fecha o instalador.
+; Página final: nas atualizações feitas pelo programa, fecha o instalador sozinho.
+; "Reiniciar e atualizar" (--force-run): abre o MediaTools de novo. Instalação ao fechar o programa: não reabre.
 !macro customFinishPage
   Function mtFinishPre
     ${if} ${isUpdated}
-      HideWindow
-      ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "--updated"
+      ${if} ${isForceRun}
+        HideWindow
+        ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "--updated"
+      ${endIf}
       Abort
     ${endIf}
   FunctionEnd

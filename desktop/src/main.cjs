@@ -34,8 +34,8 @@ if (!app.requestSingleInstanceLock()) {
     if (win.isMinimized()) win.restore();
     win.focus();
   });
-  app.whenReady().then(async () => {
-    if (await guardUpdateInProgress()) start();
+  app.whenReady().then(() => {
+    if (guardUpdateInProgress()) start();
     else app.quit();
   });
 }
@@ -163,14 +163,17 @@ function updateYtdlp(manual = false) {
 }
 
 // ── Atualização do aplicativo ────────────────────────────────────────────────
-// Padrão do electron-builder: o electron-updater lê o latest.yml publicado na última Release do GitHub
-// (sem usar a API do GitHub, que tem limite de consultas), baixa o instalador, confere o SHA-512 e roda
-// o instalador NSIS com a tela de progresso. O instalador fecha o programa, troca os arquivos e abre a
-// versão nova sozinho (build/instalador.nsh).
+// Segue o modelo do Chrome, do Firefox e do VS Code, com o electron-builder + electron-updater:
+// 1. procura e BAIXA EM SEGUNDO PLANO, sem interromper o uso;
+// 2. baixa só o que mudou (download diferencial pelo .blockmap; se falhar, baixa o instalador inteiro);
+// 3. confere o SHA-512 publicado no latest.yml;
+// 4. instala quando a pessoa quiser ("Reiniciar e atualizar") ou, se ela só fechar o programa, ao fechar.
+// O instalador aparece com a barra de progresso e, no "Reiniciar e atualizar", abre o MediaTools de novo.
 const FEED = "https://github.com/Arthurrsm/mediatools/releases/latest/download";
 const RELEASES_PAGE = "https://github.com/Arthurrsm/mediatools/releases";
-let updating = false;
-let downloaded = null; // versão já baixada e pronta para instalar
+let downloading = false;
+let downloaded = null; // { version, notes } já baixada e pronta para instalar
+let installStarted = false;
 const settingsFile = () => path.join(app.getPath("userData"), "atualizacao.json");
 const markerFile = () => path.join(app.getPath("userData"), "atualizando.json");
 const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), "utf8")); } catch { return {}; } };
@@ -181,21 +184,23 @@ function getUpdater() {
   if (autoUpdater) return autoUpdater;
   const { NsisUpdater } = require("electron-updater");
   const testFeed = process.env.MT_UPDATE_FEED; // só para testes fora do aplicativo instalado
-  autoUpdater = new NsisUpdater(testFeed ? { provider: "generic", url: testFeed } : undefined);
+  // O GitHub não aceita várias faixas numa só requisição (responde 501): o download diferencial pede uma por vez.
+  autoUpdater = new NsisUpdater(testFeed ? { provider: "generic", url: testFeed, useMultipleRangeRequest: false } : undefined);
   if (testFeed || !app.isPackaged) autoUpdater.forceDevUpdateConfig = true;
-  if (!testFeed && !app.isPackaged) autoUpdater.setFeedURL({ provider: "generic", url: FEED });
+  if (!testFeed) autoUpdater.setFeedURL({ provider: "generic", url: FEED, useMultipleRangeRequest: false });
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = false;
-  autoUpdater.disableDifferentialDownload = true;
+  autoUpdater.autoInstallOnAppQuit = false; // a instalação ao fechar é feita aqui (com a tela de progresso)
+  autoUpdater.disableDifferentialDownload = false;
+  autoUpdater.disableWebInstaller = true;
   autoUpdater.allowDowngrade = false;
   autoUpdater.logger = {
     info: (m) => log("[atualização]", m), warn: (m) => log("[atualização:aviso]", m),
     error: (m) => log("[atualização:erro]", m), debug: () => {},
   };
+  let shown = -1;
   autoUpdater.on("download-progress", (p) => {
-    const frac = p.total ? p.transferred / p.total : -1;
-    win?.setProgressBar(frac < 0 ? 2 : frac);
-    banner(`Baixando o MediaTools ${updState.available || ""}… ${Math.floor(Math.max(0, frac) * 100)}%`);
+    const pct = p.total ? Math.floor((p.transferred / p.total) * 100) : 0;
+    if (pct !== shown) { shown = pct; pushState({ progress: pct / 100 }); }
   });
   return autoUpdater;
 }
@@ -208,35 +213,26 @@ function classifyUpdateError(e) {
   return "other";
 }
 
-/** Aviso de progresso dentro da janela (canto inferior direito). */
-function banner(text) {
-  if (!win) return;
-  const js = `(() => { let d = document.getElementById("mt-update-banner");
-    if (${JSON.stringify(text)} === null) { d?.remove(); return; }
-    if (!d) { d = document.createElement("div"); d.id = "mt-update-banner";
-      d.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:2147483647;padding:12px 16px;border-radius:12px;background:#111827;color:#e5e7eb;border:1px solid #2ee6a6;font:14px system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.4);max-width:360px";
-      document.body.appendChild(d); }
-    d.textContent = ${JSON.stringify(text)}; })()`;
-  win.webContents.executeJavaScript(js).catch(() => {});
-}
-
 // Estado mostrado no botão de atualizações do cabeçalho do site
-const updState = { version: "", available: null, checking: false };
+// available: versão nova encontrada · progress: 0..1 enquanto baixa · ready: versão baixada, pronta para instalar
+const updState = { version: "", available: null, checking: false, progress: null, ready: null };
 function pushState(patch) {
   Object.assign(updState, patch, { version: app.getVersion() });
   win?.webContents.send("mt:update-state", { ...updState });
 }
 let retryTimer = null;
 const info = (message, detail) => win && dialog.showMessageBox(win, { type: "info", title: "Atualizações", message, detail });
+const notesOf = (u) => (typeof u.releaseNotes === "string" ? u.releaseNotes : (u.releaseNotes || []).map((n) => n.note || "").join("\n"));
 
-/** Procura uma versão nova. manual = true quando o usuário pediu (avisa também se não houver). */
+/** Procura uma versão nova e, se houver, baixa em segundo plano. manual = true quando o usuário pediu. */
 async function checkForUpdates(manual = false, attempt = 0) {
   if (!app.isPackaged && !process.env.MT_UPDATE_FEED) {
     if (manual) info("A busca de atualizações só funciona no aplicativo instalado.");
     return;
   }
-  if (updating) {
-    if (manual) info("Uma atualização já está sendo baixada ou instalada.");
+  if (downloaded) { if (manual) promptRestart(); return; }
+  if (downloading) {
+    if (manual) info(`Baixando o MediaTools ${updState.available} em segundo plano (${Math.round((updState.progress || 0) * 100)}%).`, "Pode continuar usando o programa. Quando terminar, aparece a opção de reiniciar para atualizar.");
     return;
   }
   if (updState.checking) return;
@@ -273,73 +269,97 @@ async function checkForUpdates(manual = false, attempt = 0) {
   }
   log("[atualização] nova versão", latest.version);
   if (!manual && readSettings().skip === latest.version) return;
-  if (!win) return;
-  const size = (latest.files || []).reduce((n, f) => Math.max(n, f.size || 0), 0);
-  const notes = typeof latest.releaseNotes === "string" ? latest.releaseNotes : (latest.releaseNotes || []).map((n) => n.note || "").join("\n");
-  const { response } = await dialog.showMessageBox(win, {
-    type: "info", title: "Atualização disponível",
-    message: `O MediaTools ${latest.version} está disponível (você tem o ${app.getVersion()}).`,
-    detail: `${summarize(notes)}\n\nO MediaTools baixa a atualização${size ? ` (cerca de ${Math.round(size / 1048576)} MB)` : ""}, fecha e mostra o instalador com o progresso. No fim, abre de novo sozinho.`,
-    buttons: ["Atualizar agora", "Mais tarde", "Pular esta versão", "Ver as novidades"],
-    defaultId: 0, cancelId: 1, noLink: true,
-  });
-  if (response === 2) { writeSettings({ skip: latest.version }); return; }
-  if (response === 3) { shell.openExternal(`${RELEASES_PAGE}/tag/desktop-v${latest.version}`); return; }
-  if (response !== 0) return;
-  await installUpdate(latest.version);
+  if (manual) info(`O MediaTools ${latest.version} está sendo baixado em segundo plano.`, "Pode continuar usando o programa. Quando terminar, aparece a opção de reiniciar para atualizar.");
+  downloadInBackground(latest, manual);
 }
 
-async function installUpdate(version) {
-  updating = true;
-  const u = getUpdater();
+/** Baixa a atualização sem interromper o uso. Ao terminar, oferece reiniciar. */
+async function downloadInBackground(latest, manual) {
+  downloading = true;
+  pushState({ progress: 0 });
   try {
-    if (downloaded !== version) {
-      banner(`Baixando o MediaTools ${version}… 0%`);
-      await u.downloadUpdate(); // confere o SHA-512 do latest.yml
-      downloaded = version;
-    }
-    win?.setProgressBar(-1);
-    banner(`Instalando o MediaTools ${version}… o programa vai fechar e abrir de novo sozinho.`);
-    log("[atualização] instalando", version);
-    // Marca "atualização em andamento": se alguém abrir o programa antes do instalador terminar, ele avisa
-    // em vez de abrir pela metade. O instalador apaga a marca ao terminar.
-    try { fs.writeFileSync(markerFile(), JSON.stringify({ from: app.getVersion(), to: version, at: Date.now() })); } catch { /* ignora */ }
-    // Instalador com a tela de progresso (não silencioso); --updated pula as perguntas e --force-run reabre o app.
-    setTimeout(() => u.quitAndInstall(false, true), 600);
+    await getUpdater().downloadUpdate(); // diferencial quando possível; confere o SHA-512
+    downloaded = { version: latest.version, notes: notesOf(latest) };
+    log("[atualização] baixada", latest.version);
+    pushState({ progress: null, ready: latest.version });
+    promptRestart();
   } catch (e) {
-    updating = false;
-    win?.setProgressBar(-1);
-    banner(null);
-    try { fs.rmSync(markerFile(), { force: true }); } catch { /* ignora */ }
     const kind = classifyUpdateError(e);
-    log("[atualização] falhou:", kind, e?.message || e);
-    if (win) dialog.showMessageBox(win, {
+    log("[atualização] falha ao baixar:", kind, e?.message || e);
+    pushState({ progress: null });
+    // tenta de novo mais tarde, sem incomodar
+    retryTimer = setTimeout(() => checkForUpdates(false), 30 * 60 * 1000);
+    if (manual && win) dialog.showMessageBox(win, {
       type: "error", title: "Atualização", message: "Não foi possível baixar a atualização do MediaTools.",
-      detail: `${kind === "offline" ? "A conexão com a internet caiu durante o download." : e?.message || e}\n\nTente de novo pelo botão de atualizações (ou F7). Se preferir, baixe o instalador em ${RELEASES_PAGE}.`,
+      detail: `${kind === "offline" ? "A conexão com a internet caiu durante o download." : e?.message || e}\n\nO programa tenta de novo sozinho mais tarde. Se preferir, baixe o instalador em ${RELEASES_PAGE}.`,
     });
+  } finally {
+    downloading = false;
   }
+}
+
+let prompting = false;
+/** "Pronto para atualizar": reiniciar agora ou depois (aí instala ao fechar). */
+async function promptRestart() {
+  if (!downloaded || !win || prompting || installStarted) return;
+  prompting = true;
+  const { version, notes } = downloaded;
+  const { response } = await dialog.showMessageBox(win, {
+    type: "info", title: "Atualização pronta",
+    message: `O MediaTools ${version} já foi baixado e está pronto para instalar.`,
+    detail: `${summarize(notes)}\n\nAo reiniciar, o instalador aparece com o progresso (menos de um minuto) e o MediaTools abre de novo sozinho. Se preferir, continue usando: a atualização é instalada quando você fechar o programa.`,
+    buttons: ["Reiniciar e atualizar", "Depois", "Ver as novidades"],
+    defaultId: 0, cancelId: 1, noLink: true,
+  }).finally(() => { prompting = false; });
+  if (response === 2) { shell.openExternal(`${RELEASES_PAGE}/tag/desktop-v${version}`); return; }
+  if (response === 0) restartAndInstall();
+}
+
+function writeMarker(version) {
+  // "Atualização em andamento": quem abrir o programa enquanto o instalador troca os arquivos não o abre pela
+  // metade. O instalador apaga a marca ao terminar.
+  try { fs.writeFileSync(markerFile(), JSON.stringify({ from: app.getVersion(), to: version, at: Date.now() })); } catch { /* ignora */ }
+}
+
+/** Fecha e roda o instalador com a tela de progresso; --updated pula as perguntas e --force-run reabre o app. */
+function restartAndInstall() {
+  if (!downloaded || installStarted) return;
+  installStarted = true;
+  log("[atualização] reiniciando para instalar", downloaded.version);
+  writeMarker(downloaded.version);
+  setTimeout(() => getUpdater().quitAndInstall(false, true), 300);
+}
+
+/** Ao fechar com uma atualização baixada: instala (com a tela de progresso), sem reabrir o programa. */
+function installOnQuit() {
+  if (!downloaded || installStarted) return;
+  installStarted = true;
+  log("[atualização] instalando ao fechar", downloaded.version);
+  writeMarker(downloaded.version);
+  try { getUpdater().install(false, false); } catch (e) { log("[atualização] falha ao instalar ao fechar:", e?.message || e); }
+}
+
+/** O instalador do MediaTools está rodando agora? (Windows) */
+function setupRunning() {
+  if (process.platform !== "win32") return false;
+  try {
+    const out = require("node:child_process").execFileSync("tasklist", ["/FI", "IMAGENAME eq MediaTools-Setup*", "/FO", "CSV", "/NH"], { encoding: "utf8", windowsHide: true, timeout: 5000 });
+    return /MediaTools-Setup/i.test(out);
+  } catch { return false; }
 }
 
 /**
- * Antes de abrir: se uma atualização acabou de começar e o instalador ainda está trocando os arquivos,
- * avisa e fecha (o instalador abre o MediaTools no fim). Devolve true se pode abrir.
+ * Antes de abrir: se o instalador está trocando os arquivos agora, fecha na hora (sem segurar nenhum arquivo).
+ * A janela do instalador mostra o progresso e, no "Reiniciar e atualizar", abre o MediaTools no fim.
+ * Devolve true se pode abrir.
  */
-async function guardUpdateInProgress() {
+function guardUpdateInProgress() {
   let m = null;
   try { m = JSON.parse(fs.readFileSync(markerFile(), "utf8")); } catch { return true; }
-  const fresh = m && Date.now() - Number(m.at || 0) < 5 * 60 * 1000;
-  if (!fresh || m.to === app.getVersion() || process.argv.includes("--updated")) {
-    try { fs.rmSync(markerFile(), { force: true }); } catch { /* ignora */ }
-    return true;
-  }
-  const { response } = await dialog.showMessageBox({
-    type: "info", title: "MediaTools",
-    message: `O MediaTools está sendo atualizado para a versão ${m.to}.`,
-    detail: "Aguarde o instalador terminar: o MediaTools abre sozinho em instantes.",
-    buttons: ["OK", "Abrir mesmo assim"], defaultId: 0, cancelId: 0, noLink: true,
-  });
-  if (response === 1) { try { fs.rmSync(markerFile(), { force: true }); } catch { /* ignora */ } return true; }
-  return false;
+  const fresh = m && Date.now() - Number(m.at || 0) < 10 * 60 * 1000;
+  if (fresh && m.to !== app.getVersion() && !process.argv.includes("--updated") && setupRunning()) return false;
+  try { fs.rmSync(markerFile(), { force: true }); } catch { /* ignora */ }
+  return true;
 }
 
 function buildMenu() {
@@ -446,10 +466,14 @@ async function start() {
 }
 
 // Ao sair, espera o servidor interno fechar (senão ele pode ficar preso e travar os arquivos na atualização)
+// e, se houver uma atualização baixada, instala ao fechar.
 app.on("before-quit", (e) => {
   quitting = true;
-  if (!server) return;
-  e.preventDefault();
-  stopServer().finally(() => { server = null; app.quit(); });
+  if (server) {
+    e.preventDefault();
+    stopServer().finally(() => { server = null; app.quit(); });
+    return;
+  }
+  installOnQuit();
 });
 app.on("window-all-closed", () => app.quit());

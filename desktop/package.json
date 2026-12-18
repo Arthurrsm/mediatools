@@ -1,6 +1,6 @@
 {
   "name": "mediatools-local",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "description": "MediaTools no seu computador, com yt-dlp e FFmpeg",
   "main": "src/main.cjs",
   "author": "Arthurrsm",
@@ -76,14 +76,15 @@
         "pt_BR"
       ],
       "multiLanguageInstaller": false,
-      "differentialPackage": false,
+      "differentialPackage": true,
       "include": "build/instalador.nsh",
       "warningsAsErrors": false
     },
     "publish": [
       {
         "provider": "generic",
-        "url": "https://github.com/Arthurrsm/mediatools/releases/latest/download"
+        "url": "https://github.com/Arthurrsm/mediatools/releases/latest/download",
+        "useMultipleRangeRequest": false
       }
     ],
     "releaseInfo": {

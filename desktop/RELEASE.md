@@ -1,6 +1,6 @@
-## MediaTools para Windows 1.0.14
+## MediaTools para Windows 1.0.15
 
-Baixe o **MediaTools-Setup-1.0.14.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
+Baixe o **MediaTools-Setup-1.0.15.exe** abaixo, em "Assets", e execute. O assistente instala o programa, cria os atalhos e abre o MediaTools no final. Não é preciso instalar mais nada: o yt-dlp e o FFmpeg já vêm junto.
 
 **Diferença para a versão online** (<https://mediatools-one.vercel.app>): no app, "Vídeo por link" e "Recortar por link" aceitam páginas do YouTube, Vimeo, TikTok, Instagram e outros sites, sem limite de tamanho, porque usam o yt-dlp e o FFmpeg do seu computador. As demais ferramentas são as mesmas do site. A comparação completa está no [README](https://github.com/Arthurrsm/mediatools#duas-versões-online-e-app-para-windows).
 
@@ -9,7 +9,14 @@ Baixe o **MediaTools-Setup-1.0.14.exe** abaixo, em "Assets", e execute. O assist
 - O yt-dlp se atualiza sozinho toda vez que o aplicativo abre.
 - O MediaTools avisa quando sai uma versão nova e se atualiza sozinho (botão "Atualizar agora"), sem precisar baixar o instalador. Também dá para procurar a qualquer momento pelo botão de versão no topo do aplicativo, pela tecla F7 ou em Ajuda → Procurar atualizações (o menu aparece ao apertar Alt).
 
-**Novidades da 1.0.14:** no editor de vídeo, um clipe arrastado agora encosta direitinho no clipe vizinho. Antes, ele às vezes travava um pouco antes, deixando um vão, mesmo sem nada no caminho. Isso acontecia com vídeos cuja duração não fecha num quadro exato, como 10,034 s. Se o mouse passar do ponto, o clipe para colado no vizinho em vez de voltar para onde estava. As teclas , e . também respeitam isso.
+**Novidades da 1.0.15:** atualizações no modelo do Chrome, do Firefox e do VS Code:
+- **Em segundo plano:** quando sai uma versão nova, o MediaTools baixa sozinho, sem interromper o que você está fazendo. O botão do topo mostra "Baixando… %".
+- **Só o que mudou:** em vez de baixar o instalador inteiro (cerca de 190 MB), o app baixa só os pedaços que mudaram. Numa versão típica, isso dá poucos MB (no teste, 2,5 MB). Se algo der errado, ele baixa o instalador completo. O arquivo final é sempre conferido.
+- **Você escolhe quando instalar:** quando o download termina, aparece "Atualização pronta" e o botão vira "Reiniciar para atualizar". Se preferir continuar usando, a atualização é instalada quando você fechar o programa.
+
+Esta versão ainda chega completa (é ela que começa a publicar os mapas de blocos). A partir da próxima, as atualizações vêm só com o que mudou.
+
+**1.0.14:** no editor de vídeo, um clipe arrastado agora encosta direitinho no clipe vizinho. Antes, ele às vezes travava um pouco antes, deixando um vão, mesmo sem nada no caminho. Isso acontecia com vídeos cuja duração não fecha num quadro exato, como 10,034 s. Se o mouse passar do ponto, o clipe para colado no vizinho em vez de voltar para onde estava. As teclas , e . também respeitam isso.
 
 **1.0.13:** no editor de vídeo, selecione vários clipes de uma vez **clicando numa área vazia da linha do tempo e arrastando um retângulo** (com Shift ou Ctrl, soma à seleção). A linha do tempo rola sozinha quando o retângulo chega na borda. Depois, arraste qualquer clipe selecionado para mover todos juntos. Também há:
 - **Shift+End:** seleciona tudo depois do cursor, em todas as faixas. **Shift+Home** seleciona tudo antes dele.

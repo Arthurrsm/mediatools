@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("mediatoolsApp", {
-  /** { version, available, checking } */
+  /** { version, available, checking, progress, ready } */
   info: () => ipcRenderer.invoke("mt:update-info"),
   /** Procura atualizações agora (mostra o resultado numa janela do aplicativo). */
   checkUpdates: () => ipcRenderer.invoke("mt:check-updates"),
