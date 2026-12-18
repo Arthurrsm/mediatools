@@ -1,4 +1,4 @@
-export type CategoryId = "link" | "video" | "audio" | "subtitles" | "image" | "media";
+export type CategoryId = "files" | "link" | "video" | "audio" | "subtitles" | "image" | "media" | "text" | "codes" | "generators" | "calc";
 
 /** Classificação de viabilidade (matriz exigida no planejamento). */
 export type Viability =
@@ -28,6 +28,10 @@ export interface ToolDef {
 
 export interface CategoryDef {
   id: CategoryId;
+  /** Categorias agrupadas num único menu do cabeçalho (ex.: "Utilitários") */
+  group?: "utilities";
+  /** Rótulo curto para o menu do cabeçalho. */
+  nav?: string;
   title: string;
   description: string;
   icon: string;

@@ -1,17 +1,58 @@
 import type { CategoryDef, ToolDef, CategoryId } from "./types";
+import { utilityTools } from "./utilities";
 
 export const categories: CategoryDef[] = [
-  { id: "link", title: "Vídeos por link", description: "Analise e processe mídia de fontes autorizadas a partir de um link.", icon: "link" },
+  { id: "files", title: "Conversor e PDF", description: "Converta documentos, PDFs, imagens, planilhas, áudios e vídeos entre formatos, e junte, divida ou organize PDFs.", icon: "fileconvert", nav: "Conversor" },
+  { id: "link", title: "Vídeos por link", description: "Analise e processe mídia de fontes autorizadas a partir de um link.", icon: "link", nav: "Por link" },
   { id: "video", title: "Vídeo", description: "Converta, comprima, corte, redimensione e edite vídeos.", icon: "video" },
   { id: "audio", title: "Áudio", description: "Converta, corte, normalize e limpe arquivos de áudio.", icon: "audio" },
   { id: "subtitles", title: "Legendas", description: "Extraia, converta, gere e edite legendas.", icon: "subtitles" },
   { id: "image", title: "Imagem", description: "Converta, comprima, redimensione e crie thumbnails.", icon: "image" },
   { id: "media", title: "Análise", description: "Inspecione codecs, bitrate, resolução e metadados.", icon: "analyze" },
+  { id: "text", title: "Texto", description: "Conte, limpe, compare, ordene e transforme textos.", icon: "case", group: "utilities" },
+  { id: "codes", title: "Códigos", description: "Binário, Morse, Base64, hash, cifras e outras conversões de código.", icon: "binary", group: "utilities" },
+  { id: "generators", title: "Geradores", description: "QR Code, código de barras, senhas, CPF, CNPJ, sorteios e dados para testes.", icon: "qr", group: "utilities" },
+  { id: "calc", title: "Calculadoras", description: "Porcentagem, datas, horas, juros, unidades, moedas, CEP e mais.", icon: "calculator", group: "utilities" },
 ];
 
 const FF = "FFmpeg.wasm (local)";
 
 export const tools: ToolDef[] = [
+  // ───────────── CONVERSOR E PDF ─────────────
+  {
+    id: "file-converter", route: "/converter", category: "files",
+    title: "Conversor de arquivos", short: "Converter arquivos",
+    description: "Converta quase qualquer arquivo: Word, PDF, Excel, PowerPoint, imagens (JPG, PNG, WebP, SVG, HEIC…), áudio, vídeo e legendas. Envie o arquivo, escolha o formato e pronto: PDF para Word, Word para PDF, JPG para PDF, JPG para SVG, Excel para PDF, CSV para Excel, MP4 para MP3 e muito mais.",
+    keywords: ["converter", "conversor", "pdf para word", "word para pdf", "jpg para pdf", "jpg para png", "png para jpg", "jpg para svg", "pdf para jpg", "excel para pdf", "csv para excel", "docx", "xlsx", "pptx", "heic", "webp", "mp4 para mp3", "ilovepdf", "formato"],
+    icon: "fileconvert", viability: "full", engine: "PDF.js, pdf-lib, pdfmake, mammoth, docx e FFmpeg.wasm (local)", popular: true,
+    limitation: "Tudo é convertido no seu navegador. PDF → Word recupera texto, títulos e parágrafos, mas layouts com colunas e tabelas complexas podem mudar (use “Páginas como imagem” para manter a aparência). PowerPoint vira PDF com o texto, tabelas e imagens de cada slide, sem o design original. Arquivos antigos .doc, .xls e .ppt precisam ser salvos antes como .docx, .xlsx ou .pptx.",
+    related: ["pdf-merge", "pdf-split", "image-converter"],
+  },
+  {
+    id: "pdf-merge", route: "/pdf/juntar", category: "files",
+    title: "Juntar PDF", short: "Juntar PDF",
+    description: "Una vários PDFs (e imagens) em um único arquivo, na ordem que você escolher.",
+    keywords: ["juntar pdf", "unir pdf", "mesclar pdf", "combinar pdf", "merge"],
+    icon: "merge", viability: "full", engine: "pdf-lib (local)", popular: true,
+    related: ["pdf-split", "pdf-organize", "file-converter"],
+  },
+  {
+    id: "pdf-split", route: "/pdf/dividir", category: "files",
+    title: "Dividir PDF", short: "Dividir PDF",
+    description: "Separe as páginas de um PDF em vários arquivos ou extraia só os intervalos que você precisa (ex.: 1-3, 5, 8-10).",
+    keywords: ["dividir pdf", "separar pdf", "extrair páginas", "split", "cortar pdf"],
+    icon: "split", viability: "full", engine: "pdf-lib (local)",
+    related: ["pdf-merge", "pdf-organize", "file-converter"],
+  },
+  {
+    id: "pdf-organize", route: "/pdf/organizar", category: "files",
+    title: "Organizar, girar e excluir páginas do PDF", short: "Organizar PDF",
+    description: "Veja as páginas do PDF em miniatura, arraste para mudar a ordem, gire e exclua páginas, e salve um novo PDF.",
+    keywords: ["organizar pdf", "girar pdf", "rotacionar pdf", "excluir páginas", "reordenar", "apagar página"],
+    icon: "pages", viability: "full", engine: "PDF.js + pdf-lib (local)",
+    related: ["pdf-merge", "pdf-split", "file-converter"],
+  },
+
   // ───────────── A — LINK ─────────────
   {
     id: "link-processor", route: "/youtube", category: "link",
@@ -322,6 +363,8 @@ export const tools: ToolDef[] = [
     related: ["video-converter", "subtitles-extract", "video-compressor"],
   },
 ];
+
+tools.push(...utilityTools);
 
 export const toolsById = Object.fromEntries(tools.map((t) => [t.id, t])) as Record<string, ToolDef>;
 

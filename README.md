@@ -1,9 +1,11 @@
 # MediaTools
 
-Plataforma web de ferramentas multimídia (vídeo, áudio, legendas, imagem, análise e links) com **processamento local no navegador**. Ela foi pensada para rodar no **plano Hobby da Vercel com custo zero**: não usa servidores pagos, filas, banco de dados nem APIs pagas.
+Plataforma web de ferramentas multimídia (vídeo, áudio, legendas, imagem, análise e links), conversão de arquivos e PDF e utilitários do dia a dia, com **processamento local no navegador**. Ela foi pensada para rodar no **plano Hobby da Vercel com custo zero**: não usa servidores pagos, filas, banco de dados nem APIs pagas.
 
-- 36 ferramentas, cada uma com rota própria, upload, configurações, progresso, resultado e download, e um botão **Tela cheia** (Ctrl+Shift+F) que mostra só a ferramenta.
+- 90 ferramentas, cada uma com rota própria, upload, configurações, progresso, resultado e download, e um botão **Tela cheia** (Ctrl+Shift+F) que mostra só a ferramenta.
 - **Editor de vídeo completo** (`/video/editor`): linha do tempo com várias trilhas e sequências, seleção de vários clipes arrastando um retângulo (ou tudo depois do cursor com Shift+End) e mover em bloco, cortar/dividir/aparar com ímã e encaixe, quadros-chave com curvas de suavização, ~48 efeitos e filtros (LUTs/looks), 27 transições, textos e títulos animados, formas, máscaras, chroma key, modos de mesclagem, camadas de ajuste, velocidade (com áudio sem mudar o tom), reverso, congelar quadro, estabilizar e melhorar vídeo, efeitos de áudio e de voz, narração pelo microfone, efeitos sonoros, legendas automáticas (Whisper), texto para fala (TTS local), remoção de fundo de imagens, salvamento automático do projeto e exportação em MP4, WebM (inclusive com **fundo transparente**), MOV, GIF, WAV, MP3, M4A e PNG, tudo no navegador (WebCodecs + [Mediabunny](https://mediabunny.dev)).
+- **Conversor de arquivos** (`/converter`), no estilo do iLovePDF: envie um ou vários arquivos, escolha o formato de destino e converta. Cobre Word (DOCX), ODT, RTF, TXT, Markdown, HTML, PDF, Excel (XLSX), ODS, CSV, TSV, JSON, XML, PowerPoint (PPTX, como entrada), imagens (JPG, PNG, WebP, AVIF, GIF, BMP, ICO, TIFF, SVG, PSD, HEIC), áudio, vídeo e legendas. Ex.: PDF → Word, Word → PDF, JPG → PNG/SVG/PDF, Excel → PDF/CSV, MP4 → MP3. Conversões impossíveis (ex.: áudio → vídeo) mostram o motivo. Há também **Juntar PDF**, **Dividir PDF** e **Organizar PDF** (`/pdf/*`).
+- **50 utilitários** (`/utilidades/*`) de texto, códigos, geradores e calculadoras: contador de caracteres, localizar e substituir, maiúsculas/minúsculas, letras diferentes, comparar textos, código binário, Morse, Base64, hash (MD5/SHA), cifras, número por extenso, gerador e leitor de QR Code (inclusive Pix e Wi-Fi), código de barras, senhas, CPF/CNPJ (gerar e validar), sorteador, UUID, link do WhatsApp, porcentagem, regra de três, idade, datas e dias úteis, IMC, juros, unidades, CEP, moedas, cronômetro, bloco de notas e outros.
 - O processamento roda no dispositivo do usuário: FFmpeg.wasm, Whisper (Transformers.js), Web Workers, Canvas e Web Audio API. Os arquivos **não são enviados** para servidores.
 - O servidor só faz duas coisas leves: ler metadados de links (`/api/link/info`) e servir um proxy em pedaços de 4 MB para links diretos sem CORS (`/api/link/proxy`). Os dois têm proteção contra SSRF e rate limiting.
 - Tema escuro por padrão, com alternância para o claro. Toda a identidade visual sai de tokens CSS (veja "Identidade visual").
@@ -171,10 +173,13 @@ src/
                        cancelamento, limpeza, validação de saída, ffprobe, presets
     audio/ subtitles/  Bibliotecas de domínio (PCM/WAV/FFT/separação, parsers de
     image/ link/       legenda, codecs de imagem, download e HLS)
+    convert/           Conversor universal: formatos, grafo de conversões, documentos
+                       (DOCX/ODT/RTF/PPTX/HTML/MD), PDF (pdf.js/pdfmake/pdf-lib) e planilhas
     server/            SSRF guard e rate limit (somente servidor)
-    tools/             Catálogo das 36 ferramentas (fonte única de nomes, rotas,
+    tools/             Catálogo das 90 ferramentas (fonte única de nomes, rotas,
                        viabilidade, limitações e SEO)
-  tools/               Componentes de cada ferramenta
+  tools/               Componentes de cada ferramenta (convert/ = conversor e PDF,
+                       utils/ = utilitários de texto, códigos, geradores e calculadoras)
   workers/             Web Workers (separação de voz, Whisper)
 scripts/copy-wasm.mjs  Copia FFmpeg/Transformers para public/vendor
 tests/                 unit/, e2e/ (Playwright) e fixtures/ (gerador de mídias)
@@ -213,6 +218,8 @@ Para ajustar a identidade:
 - **Codificadores:** o núcleo FFmpeg.wasm tem falhas em VP9, libopus, mjpeg e x265 e não inclui AV1. A plataforma usa VP8 + Opus nativo no WebM, Canvas para JPG e AVIF apenas quando o navegador o codifica (detalhes em `docs/PLANEJAMENTO.md`).
 - **Tamanho:** arquivos muito grandes dependem da memória do aparelho (limites em `src/config/limits.ts`). Em celulares o teto é menor.
 - **Editor de vídeo:** a exportação usa WebCodecs (Chrome, Edge e navegadores recentes). No Chromium sem codificador AAC o MP4 sai com áudio Opus. A remoção de fundo por IA vale para imagens; em vídeos, use o chroma key. Mudanças de velocidade são constantes por clipe (sem rampas). Os modelos de voz (MMS-TTS) têm licença CC-BY-NC.
+- **Conversor de arquivos:** PDF → Word recupera texto, títulos, parágrafos e listas, mas colunas e tabelas complexas podem mudar de lugar (o modo "Páginas como imagem" mantém a aparência). PowerPoint vira PDF com texto, tabelas e imagens de cada slide, sem o design original. Os formatos antigos .doc, .xls e .ppt não são lidos no navegador: salve-os antes como .docx, .xlsx ou .pptx.
+- **Consulta de CEP e conversor de moedas** consultam serviços públicos gratuitos (ViaCEP e AwesomeAPI) e precisam de internet.
 - **Rate limit** em memória: vale por instância serverless. É suficiente contra abuso casual, mas não é global.
 
 ## Licença

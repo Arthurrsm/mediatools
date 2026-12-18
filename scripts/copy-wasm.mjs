@@ -19,6 +19,15 @@ const jobs = [
     from: nm("@huggingface/transformers/dist/transformers.min.js"),
     to: out("transformers/transformers.min.js"),
   },
+  // Conversor de arquivos: PDF.js (leitura/renderização de PDF), pdfmake (gera PDF) e mammoth (lê DOCX)
+  { from: nm("pdfjs-dist/build/pdf.min.mjs"), to: out("pdfjs/pdf.min.mjs") },
+  { from: nm("pdfjs-dist/build/pdf.worker.min.mjs"), to: out("pdfjs/pdf.worker.min.mjs") },
+  { from: nm("pdfjs-dist/cmaps"), to: out("pdfjs/cmaps") },
+  { from: nm("pdfjs-dist/standard_fonts"), to: out("pdfjs/standard_fonts") },
+  { from: nm("pdfjs-dist/wasm"), to: out("pdfjs/wasm") },
+  { from: nm("pdfmake/build/pdfmake.min.js"), to: out("pdfmake/pdfmake.min.js") },
+  { from: nm("pdfmake/build/vfs_fonts.js"), to: out("pdfmake/vfs_fonts.js") },
+  { from: nm("mammoth/mammoth.browser.min.js"), to: out("mammoth/mammoth.browser.min.js") },
 ];
 
 for (const { from, to } of jobs) {
