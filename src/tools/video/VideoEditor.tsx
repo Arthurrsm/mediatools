@@ -400,6 +400,27 @@ export default function VideoEditor() {
     if (m) addMediaClip(m, time, null);
   };
 
+  // ── seleção em bloco ──
+  /** Seleciona todos os clipes (de todas as faixas) que começam depois do cursor, ou antes dele. */
+  const selectFrom = (dir: "after" | "before") => {
+    const ids = seq.clips.filter((c) => (dir === "after" ? clipEnd(c) > time + 1e-4 : c.start < time - 1e-4)).map((c) => c.id);
+    setSelected(new Set(ids)); setSelTrans(null);
+    say(ids.length ? `${ids.length} clipe(s) selecionado(s) ${dir === "after" ? "a partir do" : "antes do"} cursor. Arraste um deles ou use , e . para mover.` : "Nenhum clipe nesse trecho.");
+  };
+  /** Move os clipes selecionados no tempo (sem trocar de faixa). */
+  const nudge = (secs: number) => {
+    const locked = new Set(seq.tracks.filter((t) => t.locked).map((t) => t.id));
+    const sel = seq.clips.filter((c) => selected.has(c.id) && !locked.has(c.track));
+    if (!sel.length) { say("Selecione os clipes primeiro (arraste numa área vazia da linha do tempo ou use Shift+End)."); return; }
+    let dt = Math.round(secs * seq.fps) / seq.fps;
+    const min = Math.min(...sel.map((c) => c.start));
+    if (min + dt < 0) dt = -min;
+    if (Math.abs(dt) < 1e-6) return;
+    const ids = new Set(sel.map((c) => c.id));
+    if (sel.some((c) => !isFree(seq, c.track, c.start + dt, c.dur, ids))) { say("Não dá para mover: algum clipe encostaria em outro que não está selecionado.", true); return; }
+    commit((s) => ({ ...s, clips: s.clips.map((c) => (ids.has(c.id) ? { ...c, start: snapFrame(c.start + dt, s.fps) } : c)) }), "nudge");
+  };
+
   // ── teclado ──
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
@@ -418,8 +439,12 @@ export default function VideoEditor() {
     else if (k === "delete" || k === "backspace") { e.preventDefault(); del(e.shiftKey); }
     else if (k === "arrowleft") { e.preventDefault(); step(e.shiftKey ? -seq.fps : -1); }
     else if (k === "arrowright") { e.preventDefault(); step(e.shiftKey ? seq.fps : 1); }
+    else if (k === "end" && e.shiftKey) { e.preventDefault(); selectFrom("after"); }
+    else if (k === "home" && e.shiftKey) { e.preventDefault(); selectFrom("before"); }
     else if (k === "home") seek(0);
     else if (k === "end") seek(total);
+    else if (!mod && (e.key === "," || e.key === "<")) { e.preventDefault(); nudge(e.key === "<" || e.shiftKey ? -1 : -1 / seq.fps); }
+    else if (!mod && (e.key === "." || e.key === ">")) { e.preventDefault(); nudge(e.key === ">" || e.shiftKey ? 1 : 1 / seq.fps); }
     else if (k === "m") addMarker();
     else if (k === "l") rt.play();
     else if (k === "j") seek(time - 2);
@@ -454,6 +479,12 @@ export default function VideoEditor() {
       { label: "Duplicar", keys: "Ctrl+D", onClick: duplicate }, "sep",
       { label: "Excluir", keys: "Delete", onClick: () => del() }, { label: "Excluir e fechar o buraco", keys: "Shift+Del", onClick: () => del(true) },
       { label: "Selecionar tudo", keys: "Ctrl+A", onClick: () => setSelected(new Set(seq.clips.map((c) => c.id))) },
+      { label: "Selecionar tudo depois do cursor", keys: "Shift+End", onClick: () => selectFrom("after") },
+      { label: "Selecionar tudo antes do cursor", keys: "Shift+Home", onClick: () => selectFrom("before") }, "sep",
+      { label: "Mover seleção 1 quadro para a frente", keys: ".", onClick: () => nudge(1 / seq.fps) },
+      { label: "Mover seleção 1 quadro para trás", keys: ",", onClick: () => nudge(-1 / seq.fps) },
+      { label: "Mover seleção 1 segundo para a frente", keys: "Shift+.", onClick: () => nudge(1) },
+      { label: "Mover seleção 1 segundo para trás", keys: "Shift+,", onClick: () => nudge(-1) },
     ] },
     { label: "Clipe", items: [
       { label: "Dividir no cursor", keys: "S", onClick: split }, { label: "Congelar quadro", onClick: freeze, disabled: one?.kind !== "video" },

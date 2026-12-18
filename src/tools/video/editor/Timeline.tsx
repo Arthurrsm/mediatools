@@ -20,7 +20,8 @@ type Drag =
   | { mode: "move"; ids: string[]; x0: number; y0: number; orig: Map<string, { start: number; track: string }>; lastOk: Map<string, { start: number; track: string }> }
   | { mode: "trim-l" | "trim-r"; id: string; x0: number; orig: Clip }
   | { mode: "trans"; id: string; x0: number; side: "l" | "r" | "body"; dur0: number }
-  | { mode: "seek" };
+  | { mode: "seek" }
+  | { mode: "box"; x0: number; y0: number; cx: number; cy: number; base: Set<string>; moved: boolean };
 
 export function Timeline(p: {
   rt: Runtime; seq: Sequence; media: Map<string, MediaItem>; time: number; pps: number; setPps: (v: number) => void;
@@ -33,6 +34,8 @@ export function Timeline(p: {
   const scroller = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [guide, setGuide] = useState<number | null>(null);
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const autoScroll = useRef<number | null>(null);
   const dur = seqDuration(seq);
   const width = Math.max(dur + 30, 60) * pps;
   const toT = (clientX: number) => { const r = scroller.current!.getBoundingClientRect(); return Math.max(0, (clientX - r.left - HEAD_W + scroller.current!.scrollLeft) / pps); };
@@ -55,6 +58,7 @@ export function Timeline(p: {
   const onPointerMove = (e: PointerEvent) => {
     const d = drag.current; if (!d) return;
     if (d.mode === "seek") { p.onSeek(toT(e.clientX)); return; }
+    if (d.mode === "box") { updateBox(d, e.clientX, e.clientY); return; }
     const pts = (ex: Set<string>) => (p.snap ? snapPoints(seq, ex, time) : []);
     const tol = snapPx / pps;
     if (d.mode === "move") {
@@ -133,8 +137,60 @@ export function Timeline(p: {
     e.stopPropagation(); e.preventDefault();
     drag.current = d;
     const mv = (ev: PointerEvent) => moveRef.current(ev);
-    const up = () => { drag.current = null; setGuide(null); window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); };
+    const up = (ev: PointerEvent) => {
+      const cur = drag.current;
+      drag.current = null; setGuide(null); setBox(null);
+      if (autoScroll.current !== null) { cancelAnimationFrame(autoScroll.current); autoScroll.current = null; }
+      window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
+      // clique simples (sem arrastar) numa área vazia: limpa a seleção e move o cursor, como antes
+      if (cur?.mode === "box" && !cur.moved) { if (!cur.base.size) { p.setSelected(new Set()); p.setSelTrans(null); } p.onSeek(toT(ev.clientX)); }
+    };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+  };
+
+  // ── seleção por retângulo (clicar numa área vazia e arrastar) ──
+  const contentXY = (clientX: number, clientY: number) => {
+    const el = scroller.current!; const r = el.getBoundingClientRect();
+    return { x: clientX - r.left + el.scrollLeft, y: clientY - r.top + el.scrollTop };
+  };
+  const updateBox = (d: Extract<Drag, { mode: "box" }>, clientX: number, clientY: number) => {
+    d.cx = clientX; d.cy = clientY;
+    const a = { x: d.x0, y: d.y0 }, b = contentXY(clientX, clientY);
+    if (!d.moved && Math.hypot(b.x - a.x, b.y - a.y) < 4) return;
+    d.moved = true;
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(a.x - b.x), h = Math.abs(a.y - b.y);
+    setBox({ x, y, w, h });
+    const el = scroller.current!; const r = el.getBoundingClientRect();
+    const L = x - el.scrollLeft + r.left, T = y - el.scrollTop + r.top, R = L + w, B = T + h;
+    const sel = new Set(d.base);
+    el.querySelectorAll<HTMLElement>("[data-clip]").forEach((n) => {
+      const q = n.getBoundingClientRect();
+      if (q.right > L && q.left < R && q.bottom > T && q.top < B) sel.add(n.dataset.clip!);
+    });
+    p.setSelected(sel); p.setSelTrans(null);
+    // rola sozinho perto das bordas, para alcançar clipes fora da tela
+    const edge = 36;
+    const vx = clientX > r.right - edge ? 1 : clientX < r.left + HEAD_W + edge ? -1 : 0;
+    const vy = clientY > r.bottom - edge ? 1 : clientY < r.top + 28 + edge ? -1 : 0;
+    if ((vx || vy) && autoScroll.current === null) {
+      const tick = () => {
+        const cur = drag.current; if (!cur || cur.mode !== "box") { autoScroll.current = null; return; }
+        const rr = el.getBoundingClientRect();
+        const sx = cur.cx > rr.right - edge ? 1 : cur.cx < rr.left + HEAD_W + edge ? -1 : 0;
+        const sy = cur.cy > rr.bottom - edge ? 1 : cur.cy < rr.top + 28 + edge ? -1 : 0;
+        if (!sx && !sy) { autoScroll.current = null; return; }
+        el.scrollLeft += sx * 14; el.scrollTop += sy * 8;
+        updateBox(cur, cur.cx, cur.cy);
+        autoScroll.current = requestAnimationFrame(tick);
+      };
+      autoScroll.current = requestAnimationFrame(tick);
+    }
+  };
+  const emptyDown = (e: RPE) => {
+    if (e.button !== 0) return;
+    const add = e.shiftKey || e.ctrlKey || e.metaKey;
+    const o = contentXY(e.clientX, e.clientY);
+    begin({ mode: "box", x0: o.x, y0: o.y, cx: e.clientX, cy: e.clientY, base: add ? new Set(p.selected) : new Set(), moved: false }, e);
   };
 
   const clipDown = (c: Clip, e: RPE) => {
@@ -216,7 +272,7 @@ export function Timeline(p: {
               </div>
             </div>
             <div className={`relative flex-1 ${tr.hidden ? "opacity-50" : ""} ${tr.locked ? "bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgba(127,127,127,.07)_6px,rgba(127,127,127,.07)_12px)]" : ""}`}
-              data-track={tr.id} onPointerDown={(e) => { if (e.target === e.currentTarget) { p.setSelected(new Set()); p.setSelTrans(null); p.onSeek(toT(e.clientX)); } }}>
+              data-track={tr.id} onPointerDown={(e) => { if (e.target === e.currentTarget) emptyDown(e); }}>
               {seq.clips.filter((c) => c.track === tr.id).map((c) => (
                 <ClipBlock key={c.id} c={c} rt={p.rt} m={media.get(c.media ?? "")} pps={pps} sel={p.selected.has(c.id)} h={ROW_H[tr.kind]}
                   onDown={(e) => clipDown(c, e)} onTrim={(side, e) => trimDown(c, side, e)} version={p.version} />
@@ -241,6 +297,7 @@ export function Timeline(p: {
         <div className="pointer-events-none absolute bottom-0 top-0 z-30 w-px bg-red-500" style={{ left: HEAD_W + time * pps }}>
           <div className="absolute -left-1.5 top-0 h-3 w-3 rotate-45 bg-red-500" />
         </div>
+        {box && <div className="pointer-events-none absolute z-40 rounded-sm border border-brand bg-brand/15" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} data-testid="ve-marquee" />}
         {guide !== null && <div className="pointer-events-none absolute bottom-0 top-7 z-30 w-px bg-amber-300" style={{ left: HEAD_W + guide * pps }} />}
       </div>
     </div>
